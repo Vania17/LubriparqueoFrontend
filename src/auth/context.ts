@@ -6,7 +6,7 @@ export type AuthContextValue = {
   status: 'loading' | 'ready' | 'error';
   message: string;
   signingOut: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<void>;
   loginDemo: (profile: string) => void;
   logout: () => Promise<void>;
   retry: () => void;

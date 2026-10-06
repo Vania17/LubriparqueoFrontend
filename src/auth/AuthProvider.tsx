@@ -57,9 +57,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session, expire]);
 
-  async function login(email: string, password: string) {
+  async function login(identifier: string, password: string) {
     const current = ++version.current;
-    const next = await signIn(email, password);
+    const next = await signIn(identifier, password);
     if (current !== version.current) return;
     if (Date.parse(next.expiresAt) <= Date.now()) { expire(); return; }
     setSession(next); setStatus('ready'); setMessage('');

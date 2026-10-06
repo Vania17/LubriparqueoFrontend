@@ -1,28 +1,99 @@
-import { apiRequest, ApiError } from './api';
-import { parseSession, type AuthSession, type UserRole } from '../types/auth';
+import {
+  apiRequest,
+  ApiError,
+  clearApiTokens,
+  getAccessToken,
+  getAccessTokenExpiresAt,
+  saveApiTokens,
+} from './api';
+import { parseSession, type AuthSession, type AuthUser, type UserRole } from '../types/auth';
 
 export const demoAuth = import.meta.env.DEV && import.meta.env.VITE_AUTH_MODE === 'demo';
-const storageKey = 'lubriparqueo:demo-session';
+const demoStorageKey = 'lubriparqueo:demo-session';
+const authPath = '/api/v1/auth';
+
+type ApiUser = {
+  id: string;
+  username: string;
+  email: string | null;
+  fullName: string;
+  status: string;
+  roles: string[];
+};
+
+type LoginResponse = {
+  accessToken: string;
+  refreshToken: string;
+  tokenType: string;
+  expiresIn: number;
+  refreshExpiresIn: number;
+  user: ApiUser;
+};
+
+function roleFromApi(roles: string[]): UserRole {
+  if (roles.includes('ADMINISTRATOR')) return 'gerente';
+  if (roles.includes('MANAGEMENT')) return 'encargada';
+  if (roles.includes('GUARDIAN_AUTHORIZED')) return 'encargado';
+  return 'consulta';
+}
+
+function userFromApi(user: ApiUser): AuthUser {
+  const role = roleFromApi(user.roles);
+  const identity = `${user.username} ${user.fullName}`.toLowerCase();
+  const responsable = role !== 'encargado' ? null
+    : identity.includes('billy') ? 'Billy'
+      : identity.includes('lino') ? 'Lino'
+        : null;
+  return {
+    id: user.id,
+    name: user.fullName || user.username,
+    role,
+    responsable,
+    sections: role === 'encargado'
+      ? ['inquilinos', 'pagos', 'parqueo']
+      : role === 'consulta'
+        ? ['dashboard', 'reportes']
+        : ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes'],
+  };
+}
+
+function sessionFromLogin(response: LoginResponse): AuthSession {
+  saveApiTokens(response);
+  return parseSession({
+    user: userFromApi(response.user),
+    expiresAt: new Date(Date.now() + response.expiresIn * 1000).toISOString(),
+  });
+}
 
 export async function restoreSession(): Promise<AuthSession | null> {
   if (demoAuth) {
-    const saved = sessionStorage.getItem(storageKey);
+    const saved = sessionStorage.getItem(demoStorageKey);
     if (!saved) return null;
     try { return parseSession(JSON.parse(saved)); }
-    catch { sessionStorage.removeItem(storageKey); return null; }
+    catch { sessionStorage.removeItem(demoStorageKey); return null; }
   }
-  try { return parseSession(await apiRequest('/auth/me')); }
-  catch (error) { if (error instanceof ApiError && error.status === 401) return null; throw error; }
+  if (!getAccessToken()) return null;
+  try {
+    const user = await apiRequest<ApiUser>(`${authPath}/me`);
+    return parseSession({
+      user: userFromApi(user),
+      expiresAt: getAccessTokenExpiresAt() ?? new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
 }
 
-export async function signIn(email: string, password: string): Promise<AuthSession> {
+export async function signIn(identifier: string, password: string): Promise<AuthSession> {
   try {
-    return parseSession(await apiRequest('/auth/login', {
-      method: 'POST', body: JSON.stringify({ email, password }),
-    }));
+    const response = await apiRequest<LoginResponse>(`${authPath}/login`, {
+      method: 'POST', body: JSON.stringify({ identifier, password }),
+    });
+    return sessionFromLogin(response);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
-      throw new Error('Correo o contrasena incorrectos.');
+      throw new Error('Usuario, correo o contrasena incorrectos.');
     }
     throw error;
   }
@@ -45,14 +116,15 @@ export function createDemoSession(profile: string): AuthSession {
         : ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes'] },
     expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
   };
-  sessionStorage.setItem(storageKey, JSON.stringify(session));
+  sessionStorage.setItem(demoStorageKey, JSON.stringify(session));
   return session;
 }
 
-export function clearDemoSession() { sessionStorage.removeItem(storageKey); }
+export function clearDemoSession() { sessionStorage.removeItem(demoStorageKey); }
 
 export async function signOut() {
   if (demoAuth) { clearDemoSession(); return; }
-  try { await apiRequest('/auth/logout', { method: 'POST' }); }
+  try { await apiRequest(`${authPath}/logout`, { method: 'POST' }); }
   catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error; }
+  finally { clearApiTokens(); }
 }

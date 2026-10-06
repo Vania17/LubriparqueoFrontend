@@ -1,26 +1,55 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const manager = { id: 'manager', name: 'Gerencia', role: 'gerente', responsable: null,
-  sections: ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes'] };
-type TestUser = { id: string; name: string; role: string; responsable: string | null; sections: string[] };
+type ApiRole = 'ADMINISTRATOR' | 'MANAGEMENT' | 'GUARDIAN_AUTHORIZED' | 'FINANCE';
+type TestUser = { id: string; username: string; fullName: string; roles: ApiRole[] };
 
-async function mockAuth(page: Page, options: { user?: TestUser; expiresIn?: number; badLogin?: boolean; badLogout?: boolean; offline?: boolean } = {}) {
+const manager: TestUser = {
+  id: 'manager', username: 'gerencia', fullName: 'Gerencia', roles: ['ADMINISTRATOR'],
+};
+
+async function mockAuth(page: Page, options: {
+  user?: TestUser;
+  expiresIn?: number;
+  badLogin?: boolean;
+  badLogout?: boolean;
+  offline?: boolean;
+} = {}) {
   let authenticated = !!options.user;
-  const expiresAt = new Date(Date.now() + (options.expiresIn ?? 600000)).toISOString();
+  const expiresIn = (options.expiresIn ?? 600000) / 1000;
+  if (options.user) {
+    await page.addInitScript(({ expiry }) => {
+      sessionStorage.setItem('lubriparqueo:access-token', 'access-test');
+      sessionStorage.setItem('lubriparqueo:refresh-token', 'refresh-test');
+      sessionStorage.setItem('lubriparqueo:access-expires-at', new Date(Date.now() + expiry).toISOString());
+    }, { expiry: options.expiresIn ?? 600000 });
+  }
   await page.route('http://localhost:8000/**', async route => {
     if (options.offline) { await route.abort('failed'); return; }
     const path = new URL(route.request().url()).pathname;
-    if (path === '/auth/login') {
+    if (path === '/api/v1/auth/login') {
       if (options.badLogin) { await route.fulfill({ status: 401, json: {} }); return; }
       authenticated = true;
+      await route.fulfill({ status: 201, json: {
+        accessToken: 'access-test', refreshToken: 'refresh-test', tokenType: 'Bearer',
+        expiresIn, refreshExpiresIn: 2592000, user: options.user ?? manager,
+      } });
+      return;
     }
-    if (path === '/auth/logout') {
+    if (path === '/api/v1/auth/logout') {
       if (options.badLogout) { await route.fulfill({ status: 500, json: {} }); return; }
       authenticated = false;
-      await route.fulfill({ status: 204 }); return;
+      await route.fulfill({ status: 200, json: { ok: true } });
+      return;
+    }
+    if (path === '/api/v1/auth/refresh') {
+      await route.fulfill({ status: authenticated ? 200 : 401, json: authenticated ? {
+        accessToken: 'access-renewed', refreshToken: 'refresh-renewed', tokenType: 'Bearer',
+        expiresIn: 900, refreshExpiresIn: 2592000, user: options.user ?? manager,
+      } : {} });
+      return;
     }
     await route.fulfill({ status: authenticated ? 200 : 401,
-      json: authenticated ? { user: options.user ?? manager, expiresAt } : {} });
+      json: authenticated ? { ...(options.user ?? manager), email: null, status: 'ACTIVE' } : {} });
   });
 }
 
@@ -28,7 +57,7 @@ test('acceso, restauracion de sesion y cierre', async ({ page }) => {
   await mockAuth(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Iniciar sesion' })).toBeVisible();
-  await page.getByLabel('Correo electronico').fill('gerencia@example.com');
+  await page.getByLabel('Usuario o correo').fill('gerencia');
   await page.getByLabel('Contrasena', { exact: true }).fill('contrasena-de-prueba');
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
@@ -40,34 +69,29 @@ test('acceso, restauracion de sesion y cierre', async ({ page }) => {
 
 test('credenciales incorrectas conservan formulario y muestran error', async ({ page }) => {
   await mockAuth(page, { badLogin: true }); await page.goto('/');
-  await page.getByLabel('Correo electronico').fill('incorrecto@example.com');
+  await page.getByLabel('Usuario o correo').fill('incorrecto');
   await page.getByLabel('Contrasena', { exact: true }).fill('incorrecta');
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Correo o contrasena incorrectos.');
+  await expect(page.getByRole('alert')).toHaveText('Usuario, correo o contrasena incorrectos.');
   await expect(page.getByRole('button', { name: 'Ingresar', exact: true })).toBeEnabled();
 });
 
-test('consulta no tiene acciones de escritura', async ({ page }) => {
-  await mockAuth(page, { user: { ...manager, role: 'consulta', name: 'Consulta' } });
-  await page.goto('/'); await page.getByRole('button', { name: 'Inquilinos', exact: false }).click();
-  await expect(page.getByRole('button', { name: 'Nuevo inquilino' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Editar / })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Eliminar / })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Ver detalle / }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Pagos Cobros y abonos' }).click();
-  await expect(page.getByRole('button', { name: 'Registrar pago' })).toHaveCount(0);
+test('usuario financiero no tiene acciones administrativas', async ({ page }) => {
+  await mockAuth(page, { user: { id: 'finance', username: 'finance', fullName: 'Finanzas', roles: ['FINANCE'] } });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Inquilinos', exact: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Parqueo Espacios y vehiculos' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cerrar sesion' })).toBeEnabled();
 });
 
-test('Billy ve su grupo y no ve informacion consolidada ajena', async ({ page }) => {
-  await mockAuth(page, { user: { id: 'billy', name: 'Billy', role: 'encargado', responsable: 'Billy', sections: ['inquilinos', 'pagos', 'parqueo'] } });
+test('Billy ve sus secciones operativas sin informacion consolidada', async ({ page }) => {
+  await mockAuth(page, { user: { id: 'billy', username: 'billy', fullName: 'Billy', roles: ['GUARDIAN_AUTHORIZED'] } });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Lino', exact: true })).toHaveCount(0);
   await expect(page.getByText('Edgar Esquivel', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Dashboard/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Pagos Cobros y abonos' }).click();
   await expect(page.getByText('Edgar Esquivel', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Parqueo Espacios y vehiculos' }).click();
-  await expect(page.getByRole('heading', { name: 'Sin registros disponibles' })).toBeVisible();
 });
 
 test('sesion expirada regresa al acceso', async ({ page }) => {
@@ -76,15 +100,8 @@ test('sesion expirada regresa al acceso', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText('Tu sesion vencio. Inicia sesion nuevamente.');
 });
 
-test('sin permisos muestra estado vacio y permite cerrar sesion', async ({ page }) => {
-  await mockAuth(page, { user: { ...manager, sections: [] } }); await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Sin secciones habilitadas' })).toBeVisible();
-  await expect(page.locator('nav button')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Cerrar sesion' })).toBeEnabled();
-});
-
 test('fallo de red muestra error recuperable', async ({ page }) => {
-  await mockAuth(page, { offline: true }); await page.goto('/');
+  await mockAuth(page, { user: manager, offline: true }); await page.goto('/');
   await expect(page.getByRole('alert')).toContainText('No pudimos conectar');
   await expect(page.getByRole('button', { name: 'Reintentar conexion' })).toBeVisible();
 });

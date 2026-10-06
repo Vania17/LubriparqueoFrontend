@@ -25,7 +25,6 @@ export function parseSession(value: unknown): AuthSession {
     typeof user.name !== 'string' || !user.name ||
     !Object.prototype.hasOwnProperty.call(roleLabels, user.role) ||
     ![null, 'Billy', 'Lino'].includes(user.responsable) ||
-    (user.role === 'encargado' && !user.responsable) ||
     !Array.isArray(user.sections) || !user.sections.every(s => allSections.includes(s)) ||
     typeof session?.expiresAt !== 'string' || !Number.isFinite(Date.parse(session.expiresAt))) {
     throw new Error('El servidor devolvio una sesion invalida.');
