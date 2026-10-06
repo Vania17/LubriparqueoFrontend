@@ -1,667 +1,350 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { Eye, Pencil, Trash2 } from 'lucide-react';
-import { FormField } from '../components/FormField';
-import { StatusBadge } from '../components/StatusBadge';
-import { SummaryCard } from '../components/SummaryCard';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, Pencil, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
 import { useAuth } from '../auth/context';
-import { canManage } from '../types/auth';
+import { FormField } from '../components/FormField';
+import { SummaryCard } from '../components/SummaryCard';
 import { ViewState } from '../components/ViewState';
+import {
+  createCustomer,
+  assignCustomer,
+  getCustomer,
+  listCustomerAssignments,
+  listCustomers,
+  listGuardians,
+  reassignCustomer,
+  setCustomerActive,
+  updateCustomer,
+  type Customer,
+  type CustomerAssignment,
+  type CustomerInput,
+  type GuardianUser,
+} from '../services/customers';
 
-type Responsable = 'Billy' | 'Lino';
-type ControlMonth = 'May2026' | 'Jun2026' | 'Jul2026';
+type ModalMode = 'new' | 'edit' | 'detail';
 
-type TenantStatus = 'al-dia' | 'parcial' | 'moroso';
+function optional(form: FormData, field: string) {
+  const value = String(form.get(field) ?? '').trim();
+  return value || undefined;
+}
 
-type TenantRow = {
-  alert: string;
-  dueDay: number;
-  dueMonth: string;
-  name: string;
-  note: string;
-  paidAt: string;
-  plan: 'A' | 'V';
-  monthlyAmount: number;
-  paid: number;
-  pending: number;
-  status: TenantStatus;
-};
-
-type TenantFormMode = 'new' | 'edit';
-type TenantModalMode = TenantFormMode | 'detail';
-
-const tenantData: Record<Responsable, TenantRow[]> = {
-  Billy: [
-    {
-      alert: '',
-      dueDay: 2,
-      dueMonth: 'dic',
-      name: 'Timoteo Lopez #2',
-      note: 'Registro sin observaciones especiales.',
-      paidAt: '20-dic',
-      plan: 'V',
-      monthlyAmount: 1000,
-      paid: 1000,
-      pending: 0,
-      status: 'al-dia',
-    },
-    {
-      alert: 'Cobrar diferencia',
-      dueDay: 3,
-      dueMonth: 'ene',
-      name: 'Baltazar',
-      note: 'Dar seguimiento porque pago incompleto este mes.',
-      paidAt: '12-ene',
-      plan: 'V',
-      monthlyAmount: 1050,
-      paid: 800,
-      pending: 250,
-      status: 'moroso',
-    },
-    {
-      alert: 'Revisar cartapacio',
-      dueDay: 15,
-      dueMonth: 'nov',
-      name: 'Berta Herbalite #3',
-      note: 'Suele pagar en abonos. Confirmar contra recibo.',
-      paidAt: '3-ene',
-      plan: 'V',
-      monthlyAmount: 650,
-      paid: 200,
-      pending: 450,
-      status: 'parcial',
-    },
-    {
-      alert: '',
-      dueDay: 10,
-      dueMonth: 'may',
-      name: 'Susana de la Pacaya',
-      note: 'Inquilina anticipada, usualmente paga antes de fecha.',
-      paidAt: '8-may',
-      plan: 'A',
-      monthlyAmount: 600,
-      paid: 600,
-      pending: 0,
-      status: 'al-dia',
-    },
-    {
-      alert: '',
-      dueDay: 30,
-      dueMonth: 'ago',
-      name: 'Exmarcos',
-      note: 'Revisar deuda acumulada antes de cierre mensual.',
-      paidAt: '11-ene',
-      plan: 'V',
-      monthlyAmount: 400,
-      paid: 300,
-      pending: 100,
-      status: 'moroso',
-    },
-  ],
-  Lino: [
-    {
-      alert: '',
-      dueDay: 1,
-      dueMonth: 'feb',
-      name: 'Edgar Esquivel',
-      note: 'Registro sin observaciones especiales.',
-      paidAt: '2-ene',
-      plan: 'A',
-      monthlyAmount: 500,
-      paid: 500,
-      pending: 0,
-      status: 'al-dia',
-    },
-    {
-      alert: '',
-      dueDay: 1,
-      dueMonth: 'ene',
-      name: 'Chino Chema #1',
-      note: 'Registro sin observaciones especiales.',
-      paidAt: '4-dic',
-      plan: 'A',
-      monthlyAmount: 500,
-      paid: 500,
-      pending: 0,
-      status: 'al-dia',
-    },
-    {
-      alert: '',
-      dueDay: 1,
-      dueMonth: 'ene',
-      name: 'Gabriel',
-      note: 'Registro sin observaciones especiales.',
-      paidAt: '2-dic',
-      plan: 'A',
-      monthlyAmount: 1000,
-      paid: 1000,
-      pending: 0,
-      status: 'al-dia',
-    },
-    {
-      alert: '',
-      dueDay: 15,
-      dueMonth: 'abr',
-      name: 'Marco Tulio Lopez #1',
-      note: 'Plan vencido. Confirmar fechas al cierre.',
-      paidAt: '18-may',
-      plan: 'V',
-      monthlyAmount: 500,
-      paid: 500,
-      pending: 0,
-      status: 'al-dia',
-    },
-    {
-      alert: '',
-      dueDay: 7,
-      dueMonth: 'ene',
-      name: 'Henry Hno.',
-      note: 'Registro sin observaciones especiales.',
-      paidAt: '10-dic',
-      plan: 'A',
-      monthlyAmount: 375,
-      paid: 375,
-      pending: 0,
-      status: 'al-dia',
-    },
-  ],
-};
-
-const currencyFormatter = new Intl.NumberFormat('es-GT', {
-  currency: 'GTQ',
-  maximumFractionDigits: 2,
-  style: 'currency',
-});
-
-const controlMonthLabels: Record<ControlMonth, string> = {
-  May2026: 'Mayo 2026',
-  Jun2026: 'Junio 2026',
-  Jul2026: 'Julio 2026',
-};
+function customerInput(form: FormData): CustomerInput {
+  return {
+    customerType: form.get('customerType') === 'COMPANY' ? 'COMPANY' : 'PERSON',
+    legalName: String(form.get('legalName') ?? '').trim(),
+    tradeName: optional(form, 'tradeName'),
+    taxId: optional(form, 'taxId'),
+    phone: optional(form, 'phone'),
+    email: optional(form, 'email'),
+    address: optional(form, 'address'),
+    notes: optional(form, 'notes'),
+  };
+}
 
 export function InquilinosPage() {
   const { session } = useAuth();
-  const user = session!.user;
-  const [activeResponsable, setActiveResponsable] = useState<Responsable>(user.responsable ?? 'Billy');
-  const canEdit = canManage(user, activeResponsable);
-  const [controlMonth, setControlMonth] = useState<ControlMonth>('May2026');
-  const [editableTenantData, setEditableTenantData] = useState(tenantData);
-  const [modalMode, setModalMode] = useState<TenantModalMode | null>(null);
-  const [selectedTenant, setSelectedTenant] = useState<TenantRow | null>(null);
-  const [tenantToDelete, setTenantToDelete] = useState<TenantRow | null>(null);
-  const [notice, setNotice] = useState<{
-    message: string;
-    tone: 'success' | 'error';
-  } | null>(null);
-  const tenants = editableTenantData[activeResponsable];
+  const canEdit = session?.user.role === 'gerente';
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [assignments, setAssignments] = useState<Record<string, CustomerAssignment | null>>({});
+  const [guardians, setGuardians] = useState<GuardianUser[]>([]);
+  const [guardianFilter, setGuardianFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [error, setError] = useState('');
+  const [modalMode, setModalMode] = useState<ModalMode | null>(null);
+  const [selected, setSelected] = useState<Customer | null>(null);
+  const [statusTarget, setStatusTarget] = useState<Customer | null>(null);
+  const [assignmentTarget, setAssignmentTarget] = useState<Customer | null>(null);
+  const [assignmentHistory, setAssignmentHistory] = useState<CustomerAssignment[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('ready');
+  const [historyError, setHistoryError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
 
-  function handleTenantSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    const formData = new FormData(event.currentTarget);
-    const responsable = formData.get('responsable') as Responsable;
-    if (!canManage(user, responsable) || !canEdit) return;
-    const plan = formData.get('plan') as 'A' | 'V';
-    const status = formData.get('status') as TenantStatus;
-    const name = String(formData.get('name') ?? '').trim();
-
-    if (!name) {
-      setNotice({
-        message: 'No se pudo guardar: el nombre es obligatorio.',
-        tone: 'error',
-      });
-      return;
+  const load = useCallback(async (query: string, signal?: AbortSignal) => {
+    setStatus('loading');
+    setError('');
+    try {
+      const response = await listCustomers(query, signal);
+      setCustomers(response.items);
+      const detailResults = await Promise.allSettled(response.items.map(customer => getCustomer(customer.id, signal)));
+      setAssignments(Object.fromEntries(response.items.map((customer, index) => [
+        customer.id,
+        detailResults[index].status === 'fulfilled' ? detailResults[index].value.currentAssignment : null,
+      ])));
+      if (canEdit) setGuardians(await listGuardians(signal));
+      setStatus('ready');
+    } catch (loadError) {
+      if (signal?.aborted) return;
+      setError(loadError instanceof Error ? loadError.message : 'No se pudieron cargar los inquilinos.');
+      setStatus('error');
     }
-
-    const nextTenant: TenantRow = {
-      alert: String(formData.get('alert') ?? '').trim(),
-      dueDay: Number(formData.get('dueDay') ?? 1),
-      dueMonth: controlMonth.slice(0, 3).toLowerCase(),
-      monthlyAmount: Number(formData.get('monthlyAmount') ?? 0),
-      name,
-      note: String(formData.get('note') ?? '').trim(),
-      paid: selectedTenant?.paid ?? 0,
-      paidAt: selectedTenant?.paidAt ?? '-',
-      pending: selectedTenant?.pending ?? Number(formData.get('monthlyAmount') ?? 0),
-      plan,
-      status,
-    };
-
-    setEditableTenantData((current) => {
-      const currentWithoutEditedTenant =
-        modalMode === 'edit' && selectedTenant
-          ? {
-              Billy: current.Billy.filter(
-                (tenant) => tenant.name !== selectedTenant.name,
-              ),
-              Lino: current.Lino.filter(
-                (tenant) => tenant.name !== selectedTenant.name,
-              ),
-            }
-          : current;
-
-      return {
-        ...currentWithoutEditedTenant,
-        [responsable]: [...currentWithoutEditedTenant[responsable], nextTenant],
-      };
-    });
-
-    setActiveResponsable(responsable);
-    setModalMode(null);
-    setSelectedTenant(null);
-    setNotice({
-      message:
-        modalMode === 'new'
-          ? 'Inquilino agregado correctamente.'
-          : 'Inquilino actualizado correctamente.',
-      tone: 'success',
-    });
-  }
-
-  function handleDeleteTenant() {
-    if (!tenantToDelete || !canEdit) {
-      return;
-    }
-
-    setEditableTenantData((current) => ({
-      Billy: current.Billy.filter((tenant) => tenant.name !== tenantToDelete.name),
-      Lino: current.Lino.filter((tenant) => tenant.name !== tenantToDelete.name),
-    }));
-    setTenantToDelete(null);
-    setNotice({
-      message: 'Inquilino eliminado correctamente.',
-      tone: 'success',
-    });
-  }
-
-  const summary = useMemo(() => {
-    return tenants.reduce(
-      (totals, tenant) => {
-        totals.paid += tenant.paid;
-        totals.pending += tenant.pending;
-        totals.morosos += tenant.status === 'moroso' ? 1 : 0;
-        totals.alDia += tenant.status === 'al-dia' ? 1 : 0;
-        return totals;
-      },
-      { alDia: 0, morosos: 0, paid: 0, pending: 0 },
-    );
-  }, [tenants]);
+  }, [canEdit]);
 
   useEffect(() => {
-    if (!notice) {
-      return;
-    }
+    const controller = new AbortController();
+    void load(appliedSearch, controller.signal);
+    return () => controller.abort();
+  }, [appliedSearch, load]);
 
-    const timeoutId = window.setTimeout(() => {
-      setNotice(null);
-    }, 3200);
-
-    return () => window.clearTimeout(timeoutId);
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(null), 3200);
+    return () => window.clearTimeout(timeout);
   }, [notice]);
 
-  return (
-    <div className="module-grid">
-      <section className="page-panel page-heading inquilinos-hero">
-        <div>
-          <p className="eyebrow">Control mensual</p>
-          <h2>Inquilinos - {controlMonthLabels[controlMonth]}</h2>
-          <p>
-            Vista operativa del mes seleccionado, separada por responsable.
-          </p>
-        </div>
-        <div className="tenant-toolbar">
-          <div className="segmented-control" aria-label="Responsable">
-            {(['Billy', 'Lino'] as Responsable[]).filter(r => !user.responsable || r === user.responsable).map((responsable) => (
-              <button
-                className={responsable === activeResponsable ? 'active' : ''}
-                key={responsable}
-                onClick={() => setActiveResponsable(responsable)}
-                type="button"
-              >
-                {responsable}
-              </button>
-            ))}
+  const summary = useMemo(() => customers.reduce((totals, customer) => {
+    totals.active += customer.isActive ? 1 : 0;
+    totals.inactive += customer.isActive ? 0 : 1;
+    totals.people += customer.customerType === 'PERSON' ? 1 : 0;
+    totals.companies += customer.customerType === 'COMPANY' ? 1 : 0;
+    return totals;
+  }, { active: 0, inactive: 0, people: 0, companies: 0 }), [customers]);
+
+  const visibleCustomers = useMemo(() => guardianFilter === 'all'
+    ? customers
+    : customers.filter(customer => assignments[customer.id]?.assignedUserId === guardianFilter),
+  [assignments, customers, guardianFilter]);
+
+  async function submitCustomer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canEdit || saving) return;
+    const input = customerInput(new FormData(event.currentTarget));
+    if (!input.legalName) {
+      setNotice({ message: 'El nombre del inquilino es obligatorio.', tone: 'error' });
+      return;
+    }
+    setSaving(true);
+    try {
+      if (modalMode === 'edit' && selected) {
+        await updateCustomer(selected.id, input);
+      } else {
+        const assignedUserId = String(new FormData(event.currentTarget).get('assignedUserId') ?? '');
+        if (!assignedUserId) {
+          setNotice({ message: 'Selecciona un responsable.', tone: 'error' });
+          setSaving(false);
+          return;
+        }
+        const created = await createCustomer(input);
+        try {
+          await assignCustomer(created.id, assignedUserId);
+        } catch (assignmentError) {
+          setModalMode(null);
+          setSelected(null);
+          setNotice({
+            message: `El inquilino fue creado, pero no se pudo asignar: ${assignmentError instanceof Error ? assignmentError.message : 'error desconocido'}`,
+            tone: 'error',
+          });
+          await load(appliedSearch);
+          return;
+        }
+      }
+      setModalMode(null);
+      setSelected(null);
+      setNotice({
+        message: modalMode === 'edit' ? 'Inquilino actualizado correctamente.' : 'Inquilino agregado correctamente.',
+        tone: 'success',
+      });
+      await load(appliedSearch);
+    } catch (saveError) {
+      setNotice({
+        message: saveError instanceof Error ? saveError.message : 'No se pudo guardar el inquilino.',
+        tone: 'error',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changeStatus() {
+    if (!statusTarget || !canEdit || saving) return;
+    setSaving(true);
+    try {
+      await setCustomerActive(statusTarget.id, !statusTarget.isActive);
+      setNotice({
+        message: statusTarget.isActive ? 'Inquilino desactivado correctamente.' : 'Inquilino reactivado correctamente.',
+        tone: 'success',
+      });
+      setStatusTarget(null);
+      await load(appliedSearch);
+    } catch (statusError) {
+      setNotice({
+        message: statusError instanceof Error ? statusError.message : 'No se pudo cambiar el estado.',
+        tone: 'error',
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveAssignment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!assignmentTarget || saving) return;
+    const assignedUserId = String(new FormData(event.currentTarget).get('assignedUserId') ?? '');
+    if (!assignedUserId) {
+      setNotice({ message: 'Selecciona un encargado.', tone: 'error' });
+      return;
+    }
+    setSaving(true);
+    try {
+      const current = assignments[assignmentTarget.id];
+      if (current) await reassignCustomer(assignmentTarget.id, assignedUserId);
+      else await assignCustomer(assignmentTarget.id, assignedUserId);
+      setAssignmentTarget(null);
+      setModalMode(null);
+      setSelected(null);
+      setNotice({ message: current ? 'Encargado reasignado correctamente.' : 'Encargado asignado correctamente.', tone: 'success' });
+      await load(appliedSearch);
+    } catch (assignmentError) {
+      setNotice({ message: assignmentError instanceof Error ? assignmentError.message : 'No se pudo guardar la asignacion.', tone: 'error' });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function openDetail(customer: Customer) {
+    setSelected(customer);
+    setModalMode('detail');
+    setAssignmentHistory([]);
+    setHistoryStatus('loading');
+    setHistoryError('');
+    try {
+      setAssignmentHistory(await listCustomerAssignments(customer.id));
+      setHistoryStatus('ready');
+    } catch (historyLoadError) {
+      setHistoryError(historyLoadError instanceof Error ? historyLoadError.message : 'No se pudo cargar el historial.');
+      setHistoryStatus('error');
+    }
+  }
+
+  return <div className="module-grid">
+    <section className="page-panel page-heading inquilinos-hero">
+      <div>
+        <p className="eyebrow">Registro general</p>
+        <h2>Inquilinos</h2>
+        <p>Datos reales de clientes registrados en Lubriparqueo.</p>
+      </div>
+      {canEdit && <button className="primary-button compact-button" onClick={() => {
+        setSelected(null); setModalMode('new');
+      }} type="button"><Plus size={18} /> Nuevo inquilino</button>}
+    </section>
+
+    {notice && <div className={`toast-notice ${notice.tone}`} role="status">{notice.message}</div>}
+
+    <section className="summary-grid compact" aria-label="Resumen inquilinos">
+      <SummaryCard helper="Disponibles para operar" label="Activos" tone="good" value={String(summary.active)} />
+      <SummaryCard helper="Registros suspendidos" label="Inactivos" tone={summary.inactive ? 'warning' : 'good'} value={String(summary.inactive)} />
+      <SummaryCard helper="Clientes individuales" label="Personas" value={String(summary.people)} />
+      <SummaryCard helper="Clientes empresariales" label="Empresas" value={String(summary.companies)} />
+    </section>
+
+    <section className="page-panel tenant-table-panel">
+      <div className="table-header">
+        <div><p className="eyebrow">Directorio</p><h2>Listado de inquilinos</h2></div>
+        <form className="customer-search" onSubmit={(event) => {
+          event.preventDefault(); setAppliedSearch(search.trim());
+        }} role="search">
+          <div className="customer-search-input">
+            <input aria-label="Buscar inquilino" onChange={(event) => {
+              const value = event.target.value;
+              setSearch(value);
+              if (!value.trim()) setAppliedSearch('');
+            }} placeholder="Buscar por nombre, NIT o correo" value={search} />
+            {search && <button aria-label="Limpiar busqueda" className="search-clear-button" onClick={() => {
+              setSearch(''); setAppliedSearch('');
+            }} title="Limpiar busqueda" type="button"><X size={16} /></button>}
           </div>
+          <button className="icon-button" title="Buscar" type="submit"><Search size={18} /></button>
+        </form>
+      </div>
 
-          <label className="month-selector">
-            <span>Mes de control</span>
-            <select
-              onChange={(event) =>
-                setControlMonth(event.target.value as ControlMonth)
-              }
-              value={controlMonth}
-            >
-              <option value="May2026">Mayo 2026</option>
-              <option value="Jun2026">Junio 2026</option>
-              <option value="Jul2026">Julio 2026</option>
-            </select>
-          </label>
+      {status === 'ready' && guardians.length > 0 && <div className="guardian-filter" aria-label="Filtrar por encargado">
+        <button className={guardianFilter === 'all' ? 'active' : ''} onClick={() => setGuardianFilter('all')} type="button">Todos</button>
+        {guardians.map(guardian => <button className={guardianFilter === guardian.id ? 'active' : ''} key={guardian.id} onClick={() => setGuardianFilter(guardian.id)} type="button">{guardian.fullName}</button>)}
+      </div>}
 
-          {canEdit && <button
-            className="primary-button compact-button"
-            onClick={() => {
-              setSelectedTenant(null);
-              setModalMode('new');
-            }}
-            type="button"
-          >
-            Nuevo inquilino
-          </button>}
+      {status === 'loading' && <ViewState kind="loading" title="Cargando inquilinos..." />}
+      {status === 'error' && <ViewState kind="error" title="No se pudieron cargar los inquilinos" message={error} onRetry={() => { void load(appliedSearch); }} />}
+      {status === 'ready' && customers.length === 0 && <ViewState kind="empty" title={appliedSearch ? 'Sin resultados' : 'Sin inquilinos registrados'} message={appliedSearch ? 'Prueba con otro nombre, NIT o correo.' : undefined} />}
+      {status === 'ready' && customers.length > 0 && visibleCustomers.length === 0 && <ViewState kind="empty" title="Sin inquilinos para este encargado" />}
+      {status === 'ready' && visibleCustomers.length > 0 && <div className="table-scroll">
+        <table className="data-table customer-table">
+          <thead><tr><th>No.</th><th>Inquilino</th><th>Tipo</th><th>Telefono</th><th>Correo</th><th>NIT</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <tbody>{visibleCustomers.map((customer, index) => <tr className={!customer.isActive ? 'row-attention' : ''} key={customer.id}>
+            <td className="number-cell">{index + 1}</td>
+            <td className="tenant-name-cell"><span>{customer.legalName}</span>{customer.tradeName && <small>{customer.tradeName}</small>}<small className="assignment-name">{assignments[customer.id]?.assignedUserFullName || 'Sin encargado'}</small></td>
+            <td>{customer.customerType === 'PERSON' ? 'Persona' : 'Empresa'}</td>
+            <td>{customer.phone || '-'}</td>
+            <td>{customer.email || '-'}</td>
+            <td>{customer.taxId || '-'}</td>
+            <td><span className={`customer-status ${customer.isActive ? 'active' : 'inactive'}`}>{customer.isActive ? 'Activo' : 'Inactivo'}</span></td>
+            <td><div className="row-actions">
+              <button aria-label={`Ver detalle de ${customer.legalName}`} className="icon-button" onClick={() => { void openDetail(customer); }} title="Ver detalle" type="button"><Eye size={16} /></button>
+              {canEdit && <button aria-label={`Editar ${customer.legalName}`} className="icon-button" onClick={() => { setSelected(customer); setModalMode('edit'); }} title="Editar" type="button"><Pencil size={16} /></button>}
+              {canEdit && <button aria-label={`${customer.isActive ? 'Desactivar' : 'Reactivar'} ${customer.legalName}`} className={`icon-button ${customer.isActive ? 'danger' : ''}`} onClick={() => setStatusTarget(customer)} title={customer.isActive ? 'Desactivar' : 'Reactivar'} type="button">{customer.isActive ? <UserX size={16} /> : <UserCheck size={16} />}</button>}
+            </div></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+    </section>
+
+    {modalMode && <div className="modal-backdrop" role="presentation"><section aria-labelledby="customer-modal-title" aria-modal="true" className="modal-panel" role="dialog">
+      <div className="modal-header"><div><p className="eyebrow">{modalMode === 'new' ? 'Nuevo registro' : modalMode === 'edit' ? 'Editar registro' : 'Detalle'}</p><h2 id="customer-modal-title">{modalMode === 'new' ? 'Agregar inquilino' : selected?.legalName}</h2></div><button className="ghost-button" onClick={() => { setModalMode(null); setSelected(null); }} type="button">Cerrar</button></div>
+      {modalMode === 'detail' && selected ? <div className="tenant-detail-grid">
+        <div><span>Tipo</span><strong>{selected.customerType === 'PERSON' ? 'Persona' : 'Empresa'}</strong></div>
+        <div><span>Nombre comercial</span><strong>{selected.tradeName || '-'}</strong></div>
+        <div><span>Telefono</span><strong>{selected.phone || '-'}</strong></div>
+        <div><span>Correo</span><strong>{selected.email || '-'}</strong></div>
+        <div><span>NIT</span><strong>{selected.taxId || '-'}</strong></div>
+        <div><span>Estado</span><strong>{selected.isActive ? 'Activo' : 'Inactivo'}</strong></div>
+        <div><span>Encargado</span><strong>{assignments[selected.id]?.assignedUserFullName || 'Sin encargado asignado'}</strong></div>
+        <div className="detail-note"><span>Direccion</span><p>{selected.address || 'Sin direccion registrada.'}</p></div>
+        <div className="detail-note"><span>Observaciones</span><p>{selected.notes || 'Sin observaciones.'}</p></div>
+        <div className="assignment-history detail-note">
+          <span>Historial de asignaciones</span>
+          {historyStatus === 'loading' && <ViewState kind="loading" title="Cargando historial..." />}
+          {historyStatus === 'error' && <ViewState kind="error" title="No se pudo cargar el historial" message={historyError} onRetry={() => { void openDetail(selected); }} />}
+          {historyStatus === 'ready' && assignmentHistory.length === 0 && <p>Sin asignaciones registradas.</p>}
+          {historyStatus === 'ready' && assignmentHistory.length > 0 && <div className="assignment-history-list">
+            {assignmentHistory.map(assignment => <div className="assignment-history-row" key={assignment.id}>
+              <strong>{assignment.assignedUserFullName || assignment.assignedUsername || 'Encargado'}</strong>
+              <span>{assignment.validFrom}{assignment.validTo ? ` al ${assignment.validTo}` : ' - vigente'}</span>
+              <span className={`assignment-status ${assignment.status.toLowerCase()}`}>{assignment.status === 'ACTIVE' ? 'Activa' : assignment.status === 'ENDED' ? 'Finalizada' : 'Cancelada'}</span>
+              {assignment.notes && <p>{assignment.notes}</p>}
+            </div>)}
+          </div>}
         </div>
-      </section>
-
-      {notice ? (
-        <div className={`toast-notice ${notice.tone}`} role="status">
-          {notice.message}
+      </div> : <form className="tenant-edit-form" onSubmit={submitCustomer}>
+        <div className="tenant-form-grid">
+          <FormField label="Tipo de cliente"><select defaultValue={selected?.customerType ?? 'PERSON'} disabled={modalMode === 'edit'} name="customerType"><option value="PERSON">Persona</option><option value="COMPANY">Empresa</option></select></FormField>
+          <FormField label="Nombre completo o razon social"><input defaultValue={selected?.legalName ?? ''} maxLength={180} name="legalName" required /></FormField>
+          {modalMode === 'new' && <FormField label="Responsable"><select defaultValue="" name="assignedUserId" required><option disabled value="">Selecciona un responsable</option>{guardians.map(guardian => <option key={guardian.id} value={guardian.id}>{guardian.fullName}</option>)}</select></FormField>}
+          <FormField label="Nombre comercial"><input defaultValue={selected?.tradeName ?? ''} maxLength={180} name="tradeName" /></FormField>
+          <FormField label="NIT"><input defaultValue={selected?.taxId ?? ''} maxLength={30} name="taxId" /></FormField>
+          <FormField label="Telefono"><input defaultValue={selected?.phone ?? ''} maxLength={40} name="phone" /></FormField>
+          <FormField label="Correo"><input defaultValue={selected?.email ?? ''} maxLength={254} name="email" type="email" /></FormField>
+          <FormField label="Direccion"><textarea defaultValue={selected?.address ?? ''} name="address" rows={2} /></FormField>
+          <FormField label="Observaciones"><textarea defaultValue={selected?.notes ?? ''} name="notes" rows={2} /></FormField>
         </div>
-      ) : null}
-
-      <section className="summary-grid compact" aria-label="Resumen inquilinos">
-        <SummaryCard
-          helper={`${activeResponsable} - ${controlMonthLabels[controlMonth]}`}
-          label="Cobrado"
-          tone="good"
-          value={currencyFormatter.format(summary.paid)}
-        />
-        <SummaryCard
-          helper={`Saldo del mes seleccionado`}
-          label="Pendiente"
-          tone={summary.pending > 0 ? 'warning' : 'good'}
-          value={currencyFormatter.format(summary.pending)}
-        />
-        <SummaryCard
-          helper="Necesitan seguimiento"
-          label="Morosos"
-          tone={summary.morosos > 0 ? 'danger' : 'good'}
-          value={String(summary.morosos)}
-        />
-        <SummaryCard
-          helper="Pagaron completo"
-          label="Al dia"
-          value={String(summary.alDia)}
-        />
-      </section>
-
-      <section className="page-panel tenant-table-panel">
-        <div className="table-header">
-          <div>
-            <p className="eyebrow">{activeResponsable}</p>
-            <h2>Listado de pagos - {controlMonthLabels[controlMonth]}</h2>
-          </div>
-          <span className="table-caption">Datos de prueba</span>
-        </div>
-
-        {tenants.length === 0 ? <ViewState kind="empty" title="Sin inquilinos registrados" /> : <div className="table-scroll">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>No.</th>
-                <th>Fecha al</th>
-                <th>Mes</th>
-                <th>Pago fecha</th>
-                <th>Inquilino</th>
-                <th>Pago</th>
-                <th>Resta</th>
-                <th>Plan</th>
-                <th>Mes Q.</th>
-                <th>Alerta</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tenants.map((tenant, index) => (
-                <tr className={tenant.pending > 0 ? 'row-attention' : ''} key={tenant.name}>
-                  <td className="number-cell">{index + 1}</td>
-                  <td>
-                    <span className="date-pill">{tenant.dueDay}</span>
-                  </td>
-                  <td>
-                    <span className="month-pill">{tenant.dueMonth}</span>
-                  </td>
-                  <td>{tenant.paidAt}</td>
-                  <td className="tenant-name-cell">{tenant.name}</td>
-                  <td className="money-cell positive">
-                    {currencyFormatter.format(tenant.paid)}
-                  </td>
-                  <td className={tenant.pending > 0 ? 'money-cell pending' : 'muted-cell'}>
-                    {tenant.pending > 0 ? currencyFormatter.format(tenant.pending) : '-'}
-                  </td>
-                  <td>
-                    <span className={`plan-pill ${tenant.plan.toLowerCase()}`}>
-                      {tenant.plan}
-                    </span>
-                  </td>
-                  <td className="money-cell">
-                    {currencyFormatter.format(tenant.monthlyAmount)}
-                  </td>
-                  <td className={tenant.alert ? 'alert-cell' : 'muted-cell'}>
-                    {tenant.alert || '-'}
-                  </td>
-                  <td>
-                    <StatusBadge status={tenant.status} />
-                  </td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        aria-label={`Ver detalle de ${tenant.name}`}
-                        className="icon-button"
-                        onClick={() => {
-                          setSelectedTenant(tenant);
-                          setModalMode('detail');
-                        }}
-                        title={`Ver detalle de ${tenant.name}`}
-                        type="button"
-                      >
-                        <Eye size={16} />
-                      </button>
-                    {canEdit && <button
-                      aria-label={`Editar ${tenant.name}`}
-                      className="icon-button"
-                      onClick={() => {
-                        setSelectedTenant(tenant);
-                        setModalMode('edit');
-                      }}
-                      title={`Editar ${tenant.name}`}
-                      type="button"
-                    >
-                      <Pencil size={16} />
-                    </button>}
-                      {canEdit && <button
-                        aria-label={`Eliminar ${tenant.name}`}
-                        className="icon-button danger"
-                        onClick={() => setTenantToDelete(tenant)}
-                        title={`Eliminar ${tenant.name}`}
-                        type="button"
-                      >
-                        <Trash2 size={16} />
-                      </button>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {modalMode === 'edit' && selected && <div className="edit-assignment-section">
+          <div><span>Encargado actual</span><strong>{assignments[selected.id]?.assignedUserFullName || 'Sin encargado asignado'}</strong></div>
+          <button className="ghost-button" onClick={() => setAssignmentTarget(selected)} type="button">{assignments[selected.id] ? 'Cambiar encargado' : 'Asignar encargado'}</button>
         </div>}
-      </section>
+        <div className="form-actions"><button className="primary-button" disabled={saving} type="submit">{saving ? 'Guardando...' : 'Guardar cambios'}</button><button className="ghost-button" disabled={saving} onClick={() => { setModalMode(null); setSelected(null); }} type="button">Cancelar</button></div>
+      </form>}
+    </section></div>}
 
-      {modalMode ? (
-        <div className="modal-backdrop" role="presentation">
-          <section
-            aria-labelledby="tenant-modal-title"
-            aria-modal="true"
-            className="modal-panel"
-            role="dialog"
-          >
-            <div className="modal-header">
-              <div>
-                <p className="eyebrow">
-                  {modalMode === 'new'
-                    ? 'Nuevo registro'
-                    : modalMode === 'edit'
-                      ? 'Editar registro'
-                      : 'Detalle'}
-                </p>
-                <h2 id="tenant-modal-title">
-                  {modalMode === 'new'
-                    ? 'Agregar inquilino'
-                    : selectedTenant?.name}
-                </h2>
-              </div>
-              <button
-                className="ghost-button"
-                onClick={() => {
-                  setModalMode(null);
-                  setSelectedTenant(null);
-                }}
-                type="button"
-              >
-                Cerrar
-              </button>
-            </div>
+    {statusTarget && <div className="modal-backdrop" role="presentation"><section aria-labelledby="customer-status-title" aria-modal="true" className="confirm-modal" role="dialog">
+      <div><p className="eyebrow">Confirmar cambio</p><h2 id="customer-status-title">{statusTarget.isActive ? 'Desactivar' : 'Reactivar'} inquilino</h2><p>{statusTarget.isActive ? 'El registro dejará de estar disponible para nuevas operaciones, pero conservará su historial.' : 'El registro volverá a estar disponible para operar.'}</p></div>
+      <div className="form-actions"><button className={statusTarget.isActive ? 'danger-button' : 'primary-button'} disabled={saving} onClick={() => { void changeStatus(); }} type="button">{saving ? 'Guardando...' : statusTarget.isActive ? 'Desactivar' : 'Reactivar'}</button><button className="ghost-button" disabled={saving} onClick={() => setStatusTarget(null)} type="button">Cancelar</button></div>
+    </section></div>}
 
-            {modalMode === 'detail' && selectedTenant ? (
-              <div className="tenant-detail-grid">
-                <div>
-                  <span>Responsable</span>
-                  <strong>{activeResponsable}</strong>
-                </div>
-                <div>
-                  <span>Plan</span>
-                  <strong>{selectedTenant.plan}</strong>
-                </div>
-                <div>
-                  <span>Dia de pago</span>
-                  <strong>{selectedTenant.dueDay}</strong>
-                </div>
-                <div>
-                  <span>Mensualidad</span>
-                  <strong>
-                    {currencyFormatter.format(selectedTenant.monthlyAmount)}
-                  </strong>
-                </div>
-                <div>
-                  <span>Alerta</span>
-                  <strong>{selectedTenant.alert || '-'}</strong>
-                </div>
-                <div>
-                  <span>Estado</span>
-                  <strong>{selectedTenant.status}</strong>
-                </div>
-                <div className="detail-note">
-                  <span>Observacion</span>
-                  <p>{selectedTenant.note || 'Sin observaciones.'}</p>
-                </div>
-              </div>
-            ) : (
-            <form className="tenant-edit-form" onSubmit={handleTenantSubmit}>
-            <div className="tenant-form-grid">
-            <FormField label="Nombre">
-              <input defaultValue={selectedTenant?.name ?? ''} name="name" />
-            </FormField>
-            <FormField label="Responsable">
-              <select defaultValue={activeResponsable} name="responsable">
-                {(['Billy', 'Lino'] as Responsable[]).filter(r => !user.responsable || r === user.responsable).map(r => <option key={r}>{r}</option>)}
-              </select>
-            </FormField>
-            <FormField label="Plan">
-              <select defaultValue={selectedTenant?.plan ?? 'A'} name="plan">
-                <option value="A">Anticipado</option>
-                <option value="V">Vencido</option>
-              </select>
-            </FormField>
-            <FormField label="Dia de pago">
-              <input
-                defaultValue={selectedTenant?.dueDay ?? 15}
-                max="31"
-                min="1"
-                name="dueDay"
-                type="number"
-              />
-            </FormField>
-            <FormField label="Mensualidad">
-              <input
-                defaultValue={selectedTenant?.monthlyAmount ?? 0}
-                min="0"
-                name="monthlyAmount"
-                step="0.01"
-                type="number"
-              />
-            </FormField>
-            <FormField label="Estado">
-              <select defaultValue={selectedTenant?.status ?? 'al-dia'} name="status">
-                <option value="al-dia">Al dia</option>
-                <option value="parcial">Parcial</option>
-                <option value="moroso">Moroso</option>
-              </select>
-            </FormField>
-            <FormField label="Observacion del inquilino">
-              <textarea
-                defaultValue={selectedTenant?.note ?? ''}
-                name="note"
-                rows={3}
-              />
-            </FormField>
-            <FormField label="Alerta visible en tabla">
-              <input defaultValue={selectedTenant?.alert ?? ''} name="alert" />
-            </FormField>
-            </div>
-
-            <div className="form-actions">
-            <button className="primary-button" type="submit">
-              Guardar cambios
-            </button>
-            <button
-              className="ghost-button"
-              onClick={() => {
-                setModalMode(null);
-                setSelectedTenant(null);
-              }}
-              type="button"
-            >
-              Cancelar
-            </button>
-            </div>
-            </form>
-            )}
-          </section>
-        </div>
-      ) : null}
-
-      {tenantToDelete ? (
-        <div className="modal-backdrop" role="presentation">
-          <section
-            aria-labelledby="delete-tenant-title"
-            aria-modal="true"
-            className="confirm-modal"
-            role="dialog"
-          >
-            <div>
-              <p className="eyebrow">Confirmar eliminacion</p>
-              <h2 id="delete-tenant-title">Eliminar inquilino</h2>
-              <p>
-                Se eliminara {tenantToDelete.name} de la tabla temporal. Esta
-                accion no afecta backend porque aun no esta conectado.
-              </p>
-            </div>
-            <div className="form-actions">
-              <button
-                className="danger-button"
-                onClick={handleDeleteTenant}
-                type="button"
-              >
-                Eliminar
-              </button>
-              <button
-                className="ghost-button"
-                onClick={() => setTenantToDelete(null)}
-                type="button"
-              >
-                Cancelar
-              </button>
-            </div>
-          </section>
-        </div>
-      ) : null}
-    </div>
-  );
+    {assignmentTarget && <div className="modal-backdrop assignment-backdrop" role="presentation"><section aria-labelledby="assignment-title" aria-modal="true" className="confirm-modal" role="dialog">
+      <div><p className="eyebrow">Responsable del inquilino</p><h2 id="assignment-title">{assignments[assignmentTarget.id] ? 'Cambiar encargado' : 'Asignar encargado'}</h2><p>{assignmentTarget.legalName}</p></div>
+      <form className="assignment-form" onSubmit={saveAssignment}>
+        <FormField label="Encargado"><select defaultValue={assignments[assignmentTarget.id]?.assignedUserId ?? ''} name="assignedUserId" required><option disabled value="">Selecciona un encargado</option>{guardians.map(guardian => <option key={guardian.id} value={guardian.id}>{guardian.fullName}</option>)}</select></FormField>
+        <div className="form-actions"><button className="primary-button" disabled={saving} type="submit">{saving ? 'Guardando...' : 'Guardar asignacion'}</button><button className="ghost-button" disabled={saving} onClick={() => setAssignmentTarget(null)} type="button">Cancelar</button></div>
+      </form>
+    </section></div>}
+  </div>;
 }
