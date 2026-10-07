@@ -720,6 +720,36 @@ h1 {
   color: #68736e;
 }
 
+.table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.table-sort-button svg {
+  flex: 0 0 auto;
+  color: #8a9690;
+}
+
+.table-sort-button:hover,
+.table-sort-button.active {
+  color: #176f48;
+}
+
+.table-sort-button:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid #25885b;
+  outline-offset: 4px;
+}
+
 .customer-table th:nth-child(1),
 .customer-table td:nth-child(1) {
   width: 48px;

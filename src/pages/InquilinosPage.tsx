@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Eye, Pencil, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
 import { useAuth } from '../auth/context';
 import { FormField } from '../components/FormField';
 import { SummaryCard } from '../components/SummaryCard';
@@ -21,6 +21,8 @@ import {
 } from '../services/customers';
 
 type ModalMode = 'new' | 'edit' | 'detail';
+type SortKey = 'number' | 'legalName' | 'customerType' | 'phone' | 'email' | 'taxId' | 'isActive';
+type SortDirection = 'asc' | 'desc';
 
 function optional(form: FormData, field: string) {
   const value = String(form.get(field) ?? '').trim();
@@ -49,6 +51,7 @@ export function InquilinosPage() {
   const [guardianFilter, setGuardianFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
+  const [sort, setSort] = useState<{ key: SortKey; direction: SortDirection }>({ key: 'legalName', direction: 'asc' });
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [modalMode, setModalMode] = useState<ModalMode | null>(null);
@@ -105,6 +108,42 @@ export function InquilinosPage() {
     ? customers
     : customers.filter(customer => assignments[customer.id]?.assignedUserId === guardianFilter),
   [assignments, customers, guardianFilter]);
+
+  const sortedCustomers = useMemo(() => [...visibleCustomers].sort((left, right) => {
+    if (sort.key === 'number') {
+      const comparison = customers.indexOf(left) - customers.indexOf(right);
+      return sort.direction === 'asc' ? comparison : -comparison;
+    }
+
+    if (sort.key === 'isActive') {
+      const comparison = Number(right.isActive) - Number(left.isActive);
+      return sort.direction === 'asc' ? comparison : -comparison;
+    }
+
+    const leftValue = String(left[sort.key] ?? '');
+    const rightValue = String(right[sort.key] ?? '');
+    const comparison = leftValue.localeCompare(rightValue, 'es-GT', { numeric: true, sensitivity: 'base' });
+    return sort.direction === 'asc' ? comparison : -comparison;
+  }), [customers, sort, visibleCustomers]);
+
+  function changeSort(key: SortKey) {
+    setSort(current => current.key === key
+      ? { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+      : { key, direction: 'asc' });
+  }
+
+  function sortButton(key: SortKey, label: string) {
+    const active = sort.key === key;
+    const Icon = !active ? ArrowUpDown : sort.direction === 'asc' ? ArrowUp : ArrowDown;
+    return <button
+      className={`table-sort-button ${active ? 'active' : ''}`}
+      onClick={() => changeSort(key)}
+      title={`Ordenar por ${label}${active ? ` (${sort.direction === 'asc' ? 'ascendente' : 'descendente'})` : ''}`}
+      type="button"
+    >
+      <span>{label}</span><Icon aria-hidden="true" size={14} />
+    </button>;
+  }
 
   async function submitCustomer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -269,8 +308,17 @@ export function InquilinosPage() {
       {status === 'ready' && customers.length > 0 && visibleCustomers.length === 0 && <ViewState kind="empty" title="Sin inquilinos para este encargado" />}
       {status === 'ready' && visibleCustomers.length > 0 && <div className="table-scroll">
         <table className="data-table customer-table">
-          <thead><tr><th>No.</th><th>Inquilino</th><th>Tipo</th><th>Telefono</th><th>Correo</th><th>NIT</th><th>Estado</th><th>Acciones</th></tr></thead>
-          <tbody>{visibleCustomers.map((customer, index) => <tr className={!customer.isActive ? 'row-attention' : ''} key={customer.id}>
+          <thead><tr>
+            <th aria-sort={sort.key === 'number' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('number', 'No.')}</th>
+            <th aria-sort={sort.key === 'legalName' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('legalName', 'Inquilino')}</th>
+            <th aria-sort={sort.key === 'customerType' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('customerType', 'Tipo')}</th>
+            <th aria-sort={sort.key === 'phone' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('phone', 'Telefono')}</th>
+            <th aria-sort={sort.key === 'email' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('email', 'Correo')}</th>
+            <th aria-sort={sort.key === 'taxId' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('taxId', 'NIT')}</th>
+            <th aria-sort={sort.key === 'isActive' ? sort.direction === 'asc' ? 'ascending' : 'descending' : 'none'}>{sortButton('isActive', 'Estado')}</th>
+            <th>Acciones</th>
+          </tr></thead>
+          <tbody>{sortedCustomers.map((customer, index) => <tr className={!customer.isActive ? 'row-attention' : ''} key={customer.id}>
             <td className="number-cell">{index + 1}</td>
             <td className="tenant-name-cell"><span>{customer.legalName}</span>{customer.tradeName && <small>{customer.tradeName}</small>}<small className="assignment-name">{assignments[customer.id]?.assignedUserFullName || 'Sin encargado'}</small></td>
             <td>{customer.customerType === 'PERSON' ? 'Persona' : 'Empresa'}</td>
