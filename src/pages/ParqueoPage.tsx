@@ -1,139 +1,131 @@
-import { StatusBadge } from '../components/StatusBadge';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { SummaryCard } from '../components/SummaryCard';
+import { ViewState } from '../components/ViewState';
+import {
+  listActiveParkingSessions,
+  listParkingSpaces,
+  listVehicles,
+  type ParkingSession,
+  type ParkingSpace,
+  type Vehicle,
+} from '../services/parking';
 
-const monthlySpaces = [
-  {
-    space: 'M-01',
-    owner: 'Carlos Ruiz',
-    vehicle: 'P-123ABC',
-    type: 'Mensual',
-    status: 'Ocupado',
-  },
-  {
-    space: 'M-02',
-    owner: 'Doña Lesvia',
-    vehicle: 'P-456DEF',
-    type: 'Mensual',
-    status: 'Reservado libre',
-  },
-  {
-    space: 'M-03',
-    owner: 'Susana de la Pacaya',
-    vehicle: 'P-789GHI',
-    type: 'Mensual',
-    status: 'Ocupado',
-  },
-];
+type LoadStatus = 'loading' | 'ready' | 'error';
 
-const temporaryVehicles = [
-  {
-    plate: 'C-102JKL',
-    entry: '08:35',
-    space: 'T-04',
-    rate: 'Por dia',
-    amount: 'Q50.00',
-  },
-  {
-    plate: 'TC-88MNO',
-    entry: '10:20',
-    space: 'M-02',
-    rate: 'Acordada',
-    amount: 'Q75.00',
-  },
-  {
-    plate: 'P-55XYZ',
-    entry: '13:10',
-    space: 'T-07',
-    rate: 'Por hora',
-    amount: 'Q20.00',
-  },
-];
+const spaceModeLabel = { TEMPORARY: 'Temporal', MONTHLY: 'Mensual', MIXED: 'Mixto' } as const;
+const vehicleTypeLabel = {
+  CAR: 'Automovil', TRUCK: 'Camion', MOTORCYCLE: 'Motocicleta', OTHER: 'Otro',
+} as const;
+
+function entryTime(value: string) {
+  return new Intl.DateTimeFormat('es-GT', {
+    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(value));
+}
 
 export function ParqueoPage() {
-  return (
-    <div className="module-grid">
-      <section className="page-panel page-heading">
-        <div>
-          <p className="eyebrow">Operacion diaria</p>
-          <h2>Control de parqueo</h2>
-          <p>Espacios mensuales, temporales y ocupacion del dia.</p>
-        </div>
-        <span className="table-caption">Datos de prueba</span>
-      </section>
+  const [spaces, setSpaces] = useState<ParkingSpace[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [sessions, setSessions] = useState<ParkingSession[]>([]);
+  const [status, setStatus] = useState<LoadStatus>('loading');
+  const [error, setError] = useState('');
 
+  const loadParking = useCallback(async (signal?: AbortSignal) => {
+    setStatus('loading');
+    setError('');
+    try {
+      const [spaceResponse, vehicleResponse, sessionResponse] = await Promise.all([
+        listParkingSpaces(signal), listVehicles(signal), listActiveParkingSessions(signal),
+      ]);
+      setSpaces(spaceResponse.items);
+      setVehicles(vehicleResponse.items);
+      setSessions(sessionResponse.items);
+      setStatus('ready');
+    } catch (loadError) {
+      if (signal?.aborted) return;
+      setError(loadError instanceof Error ? loadError.message : 'No se pudo cargar el control de parqueo.');
+      setStatus('error');
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadParking(controller.signal);
+    return () => controller.abort();
+  }, [loadParking]);
+
+  const vehicleById = useMemo(() => new Map(vehicles.map(vehicle => [vehicle.id, vehicle])), [vehicles]);
+  const spaceById = useMemo(() => new Map(spaces.map(space => [space.id, space])), [spaces]);
+  const occupiedSpaceIds = useMemo(() => new Set(sessions.flatMap(session =>
+    session.parkingSpaceId ? [session.parkingSpaceId] : [])), [sessions]);
+  const operativeSpaces = spaces.filter(space => space.status !== 'INACTIVE');
+  const occupiedSpaces = operativeSpaces.filter(space =>
+    space.status === 'RESERVED' || occupiedSpaceIds.has(space.id)).length;
+  const unavailableSpaces = operativeSpaces.filter(space => space.status === 'MAINTENANCE').length;
+  const freeSpaces = Math.max(operativeSpaces.length - occupiedSpaces - unavailableSpaces, 0);
+  const occupancy = operativeSpaces.length === 0 ? 0 : Math.round((occupiedSpaces / operativeSpaces.length) * 100);
+
+  return <div className="module-grid">
+    <section className="page-panel page-heading parking-heading">
+      <div>
+        <p className="eyebrow">Operacion diaria</p>
+        <h2>Control de parqueo</h2>
+        <p>Consulta los espacios y vehiculos que se encuentran dentro actualmente.</p>
+      </div>
+      <button className="ghost-button" disabled={status === 'loading'} onClick={() => { void loadParking(); }} type="button">
+        <RefreshCw size={17} /> Actualizar
+      </button>
+    </section>
+
+    {status === 'loading' && <section className="page-panel"><ViewState kind="loading" title="Cargando parqueo..." /></section>}
+    {status === 'error' && <section className="page-panel"><ViewState kind="error" title="No se pudo cargar el parqueo" message={error} onRetry={() => { void loadParking(); }} /></section>}
+
+    {status === 'ready' && <>
       <section className="summary-grid compact" aria-label="Resumen de parqueo">
-        <SummaryCard helper="Capacidad registrada" label="Espacios" value="50" />
-        <SummaryCard helper="Mensuales + temporales" label="Ocupados" tone="good" value="41" />
-        <SummaryCard helper="Disponibles para el dia" label="Libres" value="9" />
-        <SummaryCard helper="Cierre estimado 3:00 p.m." label="Ocupacion" tone="warning" value="82%" />
+        <SummaryCard helper="Capacidad operativa" label="Espacios" value={String(operativeSpaces.length)} />
+        <SummaryCard helper="Reservados o en uso" label="Ocupados" tone="good" value={String(occupiedSpaces)} />
+        <SummaryCard helper="Disponibles ahora" label="Libres" value={String(freeSpaces)} />
+        <SummaryCard helper={unavailableSpaces ? `${unavailableSpaces} en mantenimiento` : 'Sin espacios en mantenimiento'} label="Ocupacion" tone="warning" value={`${occupancy}%`} />
       </section>
 
       <section className="parking-grid">
         <article className="page-panel">
-          <div className="table-header">
-            <div>
-              <p className="eyebrow">Mensual</p>
-              <h2>Espacios fijos</h2>
-            </div>
-          </div>
-
-          <div className="parking-list">
-            {monthlySpaces.map((space) => (
-              <div className="parking-card" key={space.space}>
-                <div>
-                  <strong>{space.space}</strong>
-                  <span>{space.owner}</span>
-                </div>
-                <div>
-                  <span>{space.vehicle}</span>
-                  <small>{space.type}</small>
-                </div>
-                <span className={space.status === 'Ocupado' ? 'parking-state busy' : 'parking-state open'}>
-                  {space.status}
-                </span>
-              </div>
-            ))}
-          </div>
+          <div className="table-header"><div><p className="eyebrow">Capacidad</p><h2>Espacios</h2></div><span className="table-caption">{spaces.length} registrados</span></div>
+          {spaces.length === 0 ? <ViewState kind="empty" title="Sin espacios registrados" message="Los espacios creados en el catalogo apareceran aqui." /> : <div className="parking-list">
+            {spaces.map(space => {
+              const isOccupied = space.status === 'RESERVED' || occupiedSpaceIds.has(space.id);
+              const state = space.status === 'MAINTENANCE' ? 'Mantenimiento' : space.status === 'INACTIVE' ? 'Inactivo' : isOccupied ? 'Ocupado' : 'Libre';
+              return <div className="parking-card" key={space.id}>
+                <div><strong>{space.code}</strong><span>{space.name || 'Sin nombre'}</span></div>
+                <div><span>{spaceModeLabel[space.spaceMode]}</span><small>{space.supportedVehicleType === 'ANY' ? 'Cualquier vehiculo' : vehicleTypeLabel[space.supportedVehicleType]}</small></div>
+                <span className={`parking-state ${isOccupied ? 'busy' : 'open'}`}>{state}</span>
+              </div>;
+            })}
+          </div>}
         </article>
 
         <article className="page-panel">
-          <div className="table-header">
-            <div>
-              <p className="eyebrow">Temporal</p>
-              <h2>Entradas activas</h2>
-            </div>
-          </div>
-
-          <div className="table-scroll simple-table">
+          <div className="table-header"><div><p className="eyebrow">Temporal</p><h2>Vehiculos dentro</h2></div><span className="table-caption">{sessions.length} activos</span></div>
+          {sessions.length === 0 ? <ViewState kind="empty" title="No hay vehiculos dentro" message="Las entradas temporales activas apareceran aqui." /> : <div className="table-scroll simple-table">
             <table className="data-table temporary-table">
-              <thead>
-                <tr>
-                  <th>Placa</th>
-                  <th>Entrada</th>
-                  <th>Espacio</th>
-                  <th>Tarifa</th>
-                  <th>Monto</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {temporaryVehicles.map((vehicle) => (
-                  <tr key={vehicle.plate}>
-                    <td>{vehicle.plate}</td>
-                    <td>{vehicle.entry}</td>
-                    <td>{vehicle.space}</td>
-                    <td>{vehicle.rate}</td>
-                    <td className="money-cell positive">{vehicle.amount}</td>
-                    <td>
-                      <StatusBadge status="parcial" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
+              <thead><tr><th>Ticket</th><th>Placa</th><th>Tipo</th><th>Entrada</th><th>Espacio</th><th>Estado</th></tr></thead>
+              <tbody>{sessions.map(session => {
+                const vehicle = vehicleById.get(session.vehicleId);
+                const space = session.parkingSpaceId ? spaceById.get(session.parkingSpaceId) : undefined;
+                return <tr key={session.id}>
+                  <td>#{session.ticketNumber}</td>
+                  <td>{vehicle?.plate ?? 'No disponible'}</td>
+                  <td>{vehicle ? vehicleTypeLabel[vehicle.vehicleType] : '-'}</td>
+                  <td>{entryTime(session.entryAt)}</td>
+                  <td>{space?.code ?? 'Sin asignar'}</td>
+                  <td><span className="parking-state busy">Dentro</span></td>
+                </tr>;
+              })}</tbody>
             </table>
-          </div>
+          </div>}
         </article>
       </section>
-    </div>
-  );
+    </>}
+  </div>;
 }

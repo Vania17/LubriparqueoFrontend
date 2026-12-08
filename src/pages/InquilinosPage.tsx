@@ -19,6 +19,17 @@ import {
   type CustomerInput,
   type GuardianUser,
 } from '../services/customers';
+import {
+  activateLeaseContract,
+  createLeaseContract,
+  listCustomerContracts,
+  listRentalUnits,
+  updateLeaseContract,
+  type ContractInput,
+  type LeaseContract,
+  type PaymentSchedule,
+  type RentalUnit,
+} from '../services/rentals';
 
 type ModalMode = 'new' | 'edit' | 'detail';
 type SortKey = 'number' | 'legalName' | 'customerType' | 'phone' | 'email' | 'taxId' | 'isActive';
@@ -42,12 +53,29 @@ function customerInput(form: FormData): CustomerInput {
   };
 }
 
+function contractConditions(form: FormData) {
+  return {
+    rentalUnitId: String(form.get('rentalUnitId') ?? ''),
+    startDate: String(form.get('startDate') ?? ''),
+    paymentSchedule: (form.get('paymentSchedule') === 'ARREARS' ? 'ARREARS' : 'ADVANCE') as PaymentSchedule,
+    billingDay: Number(form.get('billingDay')),
+    monthlyAmount: String(form.get('monthlyAmount') ?? '').trim(),
+  };
+}
+
+function newContractNumber(customerId: string, startDate: string) {
+  return `LP-${customerId.slice(0, 8).toUpperCase()}-${startDate.replace(/-/g, '')}`;
+}
+
 export function InquilinosPage() {
   const { session } = useAuth();
   const canEdit = session?.user.role === 'gerente';
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [assignments, setAssignments] = useState<Record<string, CustomerAssignment | null>>({});
   const [guardians, setGuardians] = useState<GuardianUser[]>([]);
+  const [rentalUnits, setRentalUnits] = useState<RentalUnit[]>([]);
+  const [selectedContract, setSelectedContract] = useState<LeaseContract | null>(null);
+  const activeContract = selectedContract?.status === 'ACTIVE';
   const [guardianFilter, setGuardianFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
@@ -75,7 +103,14 @@ export function InquilinosPage() {
         customer.id,
         detailResults[index].status === 'fulfilled' ? detailResults[index].value.currentAssignment : null,
       ])));
-      if (canEdit) setGuardians(await listGuardians(signal));
+      if (canEdit) {
+        setGuardians(await listGuardians(signal));
+        try {
+          setRentalUnits((await listRentalUnits(signal)).items);
+        } catch {
+          if (!signal?.aborted) setRentalUnits([]);
+        }
+      }
       setStatus('ready');
     } catch (loadError) {
       if (signal?.aborted) return;
@@ -145,20 +180,56 @@ export function InquilinosPage() {
     </button>;
   }
 
+  async function openEdit(customer: Customer) {
+    try {
+      const response = await listCustomerContracts(customer.id);
+      const contract = response.items.find(item => item.status === 'ACTIVE') ??
+        response.items.find(item => item.status === 'DRAFT') ?? null;
+      setSelectedContract(contract);
+      setSelected(customer);
+      setModalMode('edit');
+    } catch (contractError) {
+      setNotice({
+        message: contractError instanceof Error ? contractError.message : 'No se pudieron cargar las condiciones de pago.',
+        tone: 'error',
+      });
+    }
+  }
+
   async function submitCustomer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canEdit || saving) return;
-    const input = customerInput(new FormData(event.currentTarget));
+    const form = new FormData(event.currentTarget);
+    const input = customerInput(form);
+    const conditions = contractConditions(form);
     if (!input.legalName) {
       setNotice({ message: 'El nombre del inquilino es obligatorio.', tone: 'error' });
+      return;
+    }
+    if (!activeContract && (!conditions.rentalUnitId || !conditions.startDate || !conditions.monthlyAmount ||
+      conditions.billingDay < 1 || conditions.billingDay > 31 || Number(conditions.monthlyAmount) <= 0)) {
+      setNotice({ message: 'Completa correctamente las condiciones de pago.', tone: 'error' });
       return;
     }
     setSaving(true);
     try {
       if (modalMode === 'edit' && selected) {
         await updateCustomer(selected.id, input);
+        if (selectedContract?.status === 'DRAFT') {
+          const updated = await updateLeaseContract(selectedContract.id, conditions);
+          setSelectedContract(updated);
+          if (updated.status === 'DRAFT') await activateLeaseContract(updated.id);
+        } else if (!selectedContract) {
+          const contract = await createLeaseContract({
+            ...conditions,
+            customerId: selected.id,
+            contractNumber: newContractNumber(selected.id, conditions.startDate),
+          });
+          setSelectedContract(contract);
+          await activateLeaseContract(contract.id);
+        }
       } else {
-        const assignedUserId = String(new FormData(event.currentTarget).get('assignedUserId') ?? '');
+        const assignedUserId = String(form.get('assignedUserId') ?? '');
         if (!assignedUserId) {
           setNotice({ message: 'Selecciona un responsable.', tone: 'error' });
           setSaving(false);
@@ -167,11 +238,18 @@ export function InquilinosPage() {
         const created = await createCustomer(input);
         try {
           await assignCustomer(created.id, assignedUserId);
+          const contractInput: ContractInput = {
+            ...conditions,
+            customerId: created.id,
+            contractNumber: newContractNumber(created.id, conditions.startDate),
+          };
+          const contract = await createLeaseContract(contractInput);
+          await activateLeaseContract(contract.id);
         } catch (assignmentError) {
           setModalMode(null);
           setSelected(null);
           setNotice({
-            message: `El inquilino fue creado, pero no se pudo asignar: ${assignmentError instanceof Error ? assignmentError.message : 'error desconocido'}`,
+            message: `El inquilino fue creado, pero no se pudo completar su responsable o condiciones de pago: ${assignmentError instanceof Error ? assignmentError.message : 'error desconocido'}`,
             tone: 'error',
           });
           await load(appliedSearch);
@@ -180,6 +258,7 @@ export function InquilinosPage() {
       }
       setModalMode(null);
       setSelected(null);
+      setSelectedContract(null);
       setNotice({
         message: modalMode === 'edit' ? 'Inquilino actualizado correctamente.' : 'Inquilino agregado correctamente.',
         tone: 'success',
@@ -264,7 +343,7 @@ export function InquilinosPage() {
         <p>Datos reales de clientes registrados en Lubriparqueo.</p>
       </div>
       {canEdit && <button className="primary-button compact-button" onClick={() => {
-        setSelected(null); setModalMode('new');
+        setSelected(null); setSelectedContract(null); setModalMode('new');
       }} type="button"><Plus size={18} /> Nuevo inquilino</button>}
     </section>
 
@@ -328,7 +407,7 @@ export function InquilinosPage() {
             <td><span className={`customer-status ${customer.isActive ? 'active' : 'inactive'}`}>{customer.isActive ? 'Activo' : 'Inactivo'}</span></td>
             <td><div className="row-actions">
               <button aria-label={`Ver detalle de ${customer.legalName}`} className="icon-button" onClick={() => { void openDetail(customer); }} title="Ver detalle" type="button"><Eye size={16} /></button>
-              {canEdit && <button aria-label={`Editar ${customer.legalName}`} className="icon-button" onClick={() => { setSelected(customer); setModalMode('edit'); }} title="Editar" type="button"><Pencil size={16} /></button>}
+              {canEdit && <button aria-label={`Editar ${customer.legalName}`} className="icon-button" onClick={() => { void openEdit(customer); }} title="Editar" type="button"><Pencil size={16} /></button>}
               {canEdit && <button aria-label={`${customer.isActive ? 'Desactivar' : 'Reactivar'} ${customer.legalName}`} className={`icon-button ${customer.isActive ? 'danger' : ''}`} onClick={() => setStatusTarget(customer)} title={customer.isActive ? 'Desactivar' : 'Reactivar'} type="button">{customer.isActive ? <UserX size={16} /> : <UserCheck size={16} />}</button>}
             </div></td>
           </tr>)}</tbody>
@@ -337,7 +416,7 @@ export function InquilinosPage() {
     </section>
 
     {modalMode && <div className="modal-backdrop" role="presentation"><section aria-labelledby="customer-modal-title" aria-modal="true" className="modal-panel" role="dialog">
-      <div className="modal-header"><div><p className="eyebrow">{modalMode === 'new' ? 'Nuevo registro' : modalMode === 'edit' ? 'Editar registro' : 'Detalle'}</p><h2 id="customer-modal-title">{modalMode === 'new' ? 'Agregar inquilino' : selected?.legalName}</h2></div><button className="ghost-button" onClick={() => { setModalMode(null); setSelected(null); }} type="button">Cerrar</button></div>
+      <div className="modal-header"><div><p className="eyebrow">{modalMode === 'new' ? 'Nuevo registro' : modalMode === 'edit' ? 'Editar registro' : 'Detalle'}</p><h2 id="customer-modal-title">{modalMode === 'new' ? 'Agregar inquilino' : selected?.legalName}</h2></div><button className="ghost-button" onClick={() => { setModalMode(null); setSelected(null); setSelectedContract(null); }} type="button">Cerrar</button></div>
       {modalMode === 'detail' && selected ? <div className="tenant-detail-grid">
         <div><span>Tipo</span><strong>{selected.customerType === 'PERSON' ? 'Persona' : 'Empresa'}</strong></div>
         <div><span>Nombre comercial</span><strong>{selected.tradeName || '-'}</strong></div>
@@ -374,11 +453,21 @@ export function InquilinosPage() {
           <FormField label="Direccion"><textarea defaultValue={selected?.address ?? ''} name="address" rows={2} /></FormField>
           <FormField label="Observaciones"><textarea defaultValue={selected?.notes ?? ''} name="notes" rows={2} /></FormField>
         </div>
+        <fieldset className="tenant-payment-section" disabled={activeContract}>
+          <legend>{activeContract ? 'Condiciones de pago del contrato activo (solo lectura)' : 'Condiciones de pago'}</legend>
+          <div className="tenant-payment-grid">
+            <FormField label="Plan de pago"><select defaultValue={selectedContract?.paymentSchedule ?? 'ADVANCE'} name="paymentSchedule" required><option value="ADVANCE">Anticipado</option><option value="ARREARS">Vencido</option></select></FormField>
+            <FormField label="Dia acordado"><input defaultValue={selectedContract?.billingDay ?? 15} max={31} min={1} name="billingDay" required type="number" /></FormField>
+            <FormField label="Mensualidad"><input defaultValue={selectedContract?.monthlyAmount ?? ''} min="0.01" name="monthlyAmount" placeholder="Q 0.00" required step="0.01" type="number" /></FormField>
+            <FormField label="Fecha de inicio"><input defaultValue={selectedContract?.startDate ?? new Date().toISOString().slice(0, 10)} name="startDate" required type="date" /></FormField>
+            <FormField label="Espacio o local"><select defaultValue={selectedContract?.rentalUnitId ?? ''} name="rentalUnitId" required><option disabled value="">Selecciona un espacio</option>{rentalUnits.filter(unit => unit.status === 'AVAILABLE' || unit.id === selectedContract?.rentalUnitId).map(unit => <option key={unit.id} value={unit.id}>{unit.code} - {unit.name}</option>)}</select></FormField>
+          </div>
+        </fieldset>
         {modalMode === 'edit' && selected && <div className="edit-assignment-section">
           <div><span>Encargado actual</span><strong>{assignments[selected.id]?.assignedUserFullName || 'Sin encargado asignado'}</strong></div>
           <button className="ghost-button" onClick={() => setAssignmentTarget(selected)} type="button">{assignments[selected.id] ? 'Cambiar encargado' : 'Asignar encargado'}</button>
         </div>}
-        <div className="form-actions"><button className="primary-button" disabled={saving} type="submit">{saving ? 'Guardando...' : 'Guardar cambios'}</button><button className="ghost-button" disabled={saving} onClick={() => { setModalMode(null); setSelected(null); }} type="button">Cancelar</button></div>
+        <div className="form-actions"><button className="primary-button" disabled={saving} type="submit">{saving ? 'Guardando...' : 'Guardar cambios'}</button><button className="ghost-button" disabled={saving} onClick={() => { setModalMode(null); setSelected(null); setSelectedContract(null); }} type="button">Cancelar</button></div>
       </form>}
     </section></div>}
 

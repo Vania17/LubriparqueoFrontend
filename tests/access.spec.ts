@@ -58,6 +58,140 @@ async function mockAuth(page: Page, options: {
       } });
       return;
     }
+    if (path === '/api/v1/lease-contracts') {
+      if (route.request().method() === 'POST') {
+        const input = route.request().postDataJSON();
+        await route.fulfill({ status: 201, json: {
+          ...input, id: '80000000-0000-4000-8000-000000000002', endDate: null,
+          currencyCode: 'GTQ', status: 'DRAFT', notes: null,
+        } });
+        return;
+      }
+      await route.fulfill({ status: 200, json: {
+        items: [{
+          id: '80000000-0000-4000-8000-000000000001', contractNumber: 'CONTR-2026-001',
+          customerId: billyCustomer.id, rentalUnitId: '90000000-0000-4000-8000-000000000001',
+          startDate: '2026-01-01', endDate: null, paymentSchedule: 'ADVANCE', billingDay: 15,
+          monthlyAmount: '1500.00', currencyCode: 'GTQ', status: 'ACTIVE', notes: 'Local principal',
+          createdBy: manager.id, createdAt: '2026-01-01T12:00:00Z', updatedAt: '2026-01-01T12:00:00Z',
+        }], pagination: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+      } });
+      return;
+    }
+    if (/^\/api\/v1\/lease-contracts\/[^/]+\/activate$/.test(path)) {
+      await route.fulfill({ status: 200, json: {
+        id: path.split('/')[4], status: 'ACTIVE',
+      } });
+      return;
+    }
+    if (/^\/api\/v1\/lease-contracts\/[^/]+$/.test(path) && route.request().method() === 'PATCH') {
+      await route.fulfill({ status: 200, json: {
+        ...route.request().postDataJSON(), id: path.split('/')[4], status: 'ACTIVE',
+      } });
+      return;
+    }
+    if (path === '/api/v1/rental-units') {
+      await route.fulfill({ status: 200, json: {
+        items: [{
+          id: '90000000-0000-4000-8000-000000000001', code: 'LOCAL-01', name: 'Local principal',
+          unitType: 'COMMERCIAL_UNIT', status: 'AVAILABLE', referenceMonthlyAmount: '1500.00', description: null,
+        }], pagination: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+      } });
+      return;
+    }
+    if (path.endsWith('/billing-summary')) {
+      await route.fulfill({ status: 200, json: {
+        originalAmount: '1050.00', appliedAmount: '800.00', balance: '250.00',
+        creditAvailable: '0.00', counts: { PARTIAL: 1 },
+      } });
+      return;
+    }
+    if (path.endsWith('/obligations')) {
+      await route.fulfill({ status: 200, json: {
+        items: [{
+          id: '40000000-0000-4000-8000-000000000001', customerId: billyCustomer.id,
+          billingPeriod: '2026-10-01', sourceType: 'LEASE',
+          sourceId: '80000000-0000-4000-8000-000000000001', description: 'Alquiler octubre 2026',
+          originalAmount: '1050.00', appliedAmount: '800.00', balance: '250.00',
+          currencyCode: 'GTQ', dueDate: '2026-10-05', lifecycleStatus: 'ACTIVE',
+          derivedStatus: 'PARTIAL', cancellationReason: null,
+          createdAt: '2026-10-01T12:00:00Z', updatedAt: '2026-10-01T12:00:00Z',
+        }],
+        pagination: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+      } });
+      return;
+    }
+    if (path.endsWith('/payments/preview')) {
+      const input = route.request().postDataJSON();
+      await route.fulfill({ status: 200, json: {
+        totalAmount: input.totalAmount, totalApplied: input.totalAmount,
+        unappliedAmount: '0.00', allocations: [{
+          obligationId: '40000000-0000-4000-8000-000000000001', billingPeriod: '2026-10-01',
+          balanceBefore: '250.00', appliedAmount: input.totalAmount, balanceAfter: '50.00',
+        }],
+      } });
+      return;
+    }
+    if (path.endsWith('/payments') && route.request().method() === 'POST') {
+      const input = route.request().postDataJSON();
+      await route.fulfill({ status: 201, json: {
+        payment: {
+          id: '60000000-0000-4000-8000-000000000001', paymentNumber: '1001',
+          customerId: billyCustomer.id, receivedAt: '2026-10-07T12:00:00Z',
+          totalAmount: input.totalAmount, appliedAmount: input.totalAmount, unappliedAmount: '0.00',
+          currencyCode: 'GTQ', paymentMethod: input.paymentMethod, externalReference: null,
+          notes: input.notes ?? null, sourceChannel: 'WEB', status: 'CONFIRMED', receivedBy: manager.id,
+        },
+        allocations: [], totalApplied: input.totalAmount, unappliedAmount: '0.00',
+      } });
+      return;
+    }
+    if (path.endsWith('/payments') && route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, json: {
+        items: [{
+          id: '60000000-0000-4000-8000-000000000001', paymentNumber: '1001',
+          customerId: billyCustomer.id, receivedAt: '2026-10-07T12:00:00Z',
+          totalAmount: '200.00', appliedAmount: '200.00', unappliedAmount: '0.00',
+          currencyCode: 'GTQ', paymentMethod: 'CASH', externalReference: null,
+          notes: null, sourceChannel: 'WEB', status: 'CONFIRMED', receivedBy: manager.id,
+        }],
+        pagination: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+      } });
+      return;
+    }
+    if (path.startsWith('/api/v1/customer-payments/') && route.request().method() === 'GET') {
+      await route.fulfill({ status: 200, json: {
+        payment: {
+          id: '60000000-0000-4000-8000-000000000001', paymentNumber: '1001',
+          customerId: billyCustomer.id, receivedAt: '2026-10-07T12:00:00Z',
+          totalAmount: '200.00', appliedAmount: '200.00', unappliedAmount: '0.00',
+          currencyCode: 'GTQ', paymentMethod: 'CASH', externalReference: 'REC-1001',
+          notes: 'Pago de prueba', sourceChannel: 'WEB', status: 'CONFIRMED', receivedBy: manager.id,
+        },
+        allocations: [{
+          id: '70000000-0000-4000-8000-000000000001',
+          paymentId: '60000000-0000-4000-8000-000000000001',
+          obligationId: '40000000-0000-4000-8000-000000000001',
+          billingPeriod: '2026-10-01', originalAmount: '250.00', appliedAmount: '200.00', status: 'ACTIVE',
+        }],
+        totalApplied: '200.00', unappliedAmount: '0.00',
+      } });
+      return;
+    }
+    if (path.endsWith('/void') && route.request().method() === 'POST') {
+      await route.fulfill({ status: 200, json: {
+        payment: {
+          id: '60000000-0000-4000-8000-000000000001', paymentNumber: '1001',
+          customerId: billyCustomer.id, receivedAt: '2026-10-07T12:00:00Z',
+          totalAmount: '200.00', appliedAmount: '0.00', unappliedAmount: '0.00',
+          currencyCode: 'GTQ', paymentMethod: 'CASH', externalReference: 'REC-1001',
+          notes: 'Pago de prueba', sourceChannel: 'WEB', status: 'VOIDED', receivedBy: manager.id,
+          voidReason: route.request().postDataJSON().reason,
+        },
+        allocationsReversed: true,
+      } });
+      return;
+    }
     if (path.startsWith('/api/v1/customers/')) {
       const id = path.split('/')[4];
       if (path.endsWith('/assignments') && route.request().method() === 'GET') {
@@ -157,7 +291,58 @@ test('Billy ve sus secciones operativas sin informacion consolidada', async ({ p
   await expect(page.getByRole('button', { name: 'Nuevo inquilino' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Dashboard/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Pagos Cobros y abonos' }).click();
+  await expect(page.locator('.monthly-control-table').getByRole('columnheader', { name: 'Plan' })).toBeVisible();
+  await expect(page.locator('.monthly-control-table').getByText('Anticipado', { exact: true })).toBeVisible();
   await expect(page.getByText('Edgar Esquivel', { exact: true })).toHaveCount(0);
+});
+
+test('pagos calcula la aplicacion antes de registrar', async ({ page }) => {
+  await mockAuth(page, { user: manager });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Pagos Cobros y abonos' }).click();
+  await expect(page.getByRole('heading', { name: 'Control mensual de inquilinos' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Control mensual' })).toHaveAttribute('aria-selected', 'true');
+  const monthlyTable = page.locator('.monthly-control-table');
+  await expect(monthlyTable.getByText('Cliente Billy', { exact: true })).toBeVisible();
+  await expect(monthlyTable.getByText('Q 250.00', { exact: true })).toBeVisible();
+  await expect(monthlyTable.getByText('Parcial', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Encargado')).toBeVisible();
+  await expect(monthlyTable.getByRole('button', { name: 'Inquilino' })).toBeVisible();
+  await expect(monthlyTable.getByRole('button', { name: 'Pendiente' })).toBeVisible();
+  await page.getByLabel('Encargado').selectOption({ label: 'Sin encargado' });
+  await expect(monthlyTable.getByText('Cliente Billy', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Cuenta individual' }).click();
+  await expect(page.getByRole('tab', { name: 'Cuenta individual' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Obligaciones', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Historial de pagos' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '1001', exact: true })).toBeVisible();
+  await expect(page.getByText('Confirmado', { exact: true })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Crédito a favor' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ver pago 1001' }).click();
+  await expect(page.getByRole('dialog').getByText('REC-1001')).toBeVisible();
+  await expect(page.getByRole('dialog').getByText('Pago de prueba')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByRole('button', { name: 'Ver pago 1001' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Anular pago' }).click();
+  await page.getByLabel('Motivo de anulación').fill('Pago registrado por error');
+  await page.getByRole('button', { name: 'Confirmar anulación' }).click();
+  await expect(page.getByText('Pago No. 1001 anulado correctamente.', { exact: true })).toBeVisible();
+  await page.getByLabel('Filtrar por estado').selectOption('VOIDED');
+  await expect(page.getByRole('heading', { name: 'Sin pagos para estos filtros' })).toBeVisible();
+  await page.getByRole('button', { name: 'Limpiar', exact: true }).click();
+  await expect(page.getByText('0 de 1', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: /Seleccionar octubre de 2026/i }).check();
+  await expect(page.getByText('1 de 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Deuda seleccionada').locator('..').getByText('Q 250.00')).toBeVisible();
+  await page.getByRole('button', { name: 'Preparar cobro' }).click();
+  await expect(page.getByLabel('Monto pagado')).toHaveValue('250.00');
+  await page.getByLabel('Monto pagado').fill('200.00');
+  await page.getByRole('button', { name: 'Ver aplicación del pago' }).click();
+  const previewDialog = page.getByRole('dialog');
+  await expect(previewDialog.getByRole('heading', { name: 'Distribución del pago' })).toBeVisible();
+  await expect(previewDialog.getByText('Quedará pendiente').locator('..').getByText('Q 50.00')).toBeVisible();
+  await previewDialog.getByRole('button', { name: 'Confirmar y registrar pago' }).click();
+  await expect(page.getByText('Pago No. 1001 registrado correctamente.', { exact: true })).toBeVisible();
 });
 
 test('administracion crea, edita y desactiva un inquilino', async ({ page }) => {
@@ -167,13 +352,22 @@ test('administracion crea, edita y desactiva un inquilino', async ({ page }) => 
   await page.getByLabel('Nombre completo o razon social').fill('Nuevo Cliente');
   await page.getByLabel('Responsable').selectOption({ label: 'Billy' });
   await page.getByLabel('Telefono').fill('5555-0202');
+  await page.getByLabel('Mensualidad').fill('750');
+  await page.getByLabel('Espacio o local').selectOption({ label: 'LOCAL-01 - Local principal' });
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page.getByText('Nuevo Cliente', { exact: true })).toBeVisible();
   await expect(page.getByText('Billy', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Editar Nuevo Cliente' }).click();
   await page.getByLabel('Nombre completo o razon social').fill('Cliente Editado');
+  await page.getByLabel('Telefono').fill('');
+  await expect(page.getByLabel('Mensualidad')).toBeDisabled();
   await page.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect(page.getByText('Cliente Editado', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Inquilinos', exact: false }).click();
+  await page.getByRole('button', { name: 'Editar Cliente Editado' }).click();
+  await expect(page.getByLabel('Telefono')).toHaveValue('');
+  await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await page.getByRole('button', { name: 'Desactivar Cliente Editado' }).click();
   await page.getByRole('button', { name: 'Desactivar', exact: true }).click();
   await expect(page.getByText('Inactivo', { exact: true })).toBeVisible();

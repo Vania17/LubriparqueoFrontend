@@ -113,12 +113,12 @@ export function reassignCustomer(customerId: string, assignedUserId: string) {
 export function updateCustomer(id: string, input: CustomerInput) {
   const editableFields = {
     legalName: input.legalName,
-    tradeName: input.tradeName,
-    taxId: input.taxId,
-    phone: input.phone,
-    email: input.email,
-    address: input.address,
-    notes: input.notes,
+    tradeName: input.tradeName ?? null,
+    taxId: input.taxId ?? null,
+    phone: input.phone ?? null,
+    email: input.email ?? null,
+    address: input.address ?? null,
+    notes: input.notes ?? null,
   };
   return apiRequest<Customer>(`/api/v1/customers/${id}`, {
     method: 'PATCH',
