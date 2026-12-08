@@ -166,7 +166,7 @@ export function PagosPage() {
           item.billingPeriod.slice(0, 10) === billingPeriod && item.lifecycleStatus !== 'CANCELLED');
         const contractsForCustomer = contractsResponse.status === 'fulfilled' ? contractsResponse.value.items : [];
         const schedules = monthObligations
-          .map(item => contractsForCustomer.find(contract => contract.id === item.sourceId)?.paymentSchedule)
+          .map(item => item.paymentSchedule ?? contractsForCustomer.find(contract => contract.id === item.sourceId)?.paymentSchedule)
           .filter((schedule): schedule is 'ADVANCE' | 'ARREARS' => Boolean(schedule));
         const expected = monthObligations.reduce((total, item) => total + Number(item.originalAmount), 0);
         const paid = monthObligations.reduce((total, item) => total + Number(item.appliedAmount), 0);
@@ -612,7 +612,8 @@ export function PagosPage() {
         <table className="data-table obligations-table">
           <thead><tr><th><span className="sr-only">Seleccionar</span></th><th>Periodo</th><th>Plan</th><th>Concepto</th><th>Vencimiento</th><th>Monto</th><th>Abonado</th><th>Saldo</th><th>Estado</th></tr></thead>
           <tbody>{obligations.map(obligation => {
-            const paymentPlan = obligation.sourceType === 'LEASE' ? paymentPlanBySource.get(obligation.sourceId) : undefined;
+            const paymentPlan = obligation.paymentSchedule ??
+              (obligation.sourceType === 'LEASE' ? paymentPlanBySource.get(obligation.sourceId) : undefined);
             const canSelectForPayment = obligation.lifecycleStatus === 'ACTIVE' && Number(obligation.balance) > 0;
             return <tr className={obligation.derivedStatus === 'OVERDUE' ? 'row-attention' : ''} key={obligation.id}>
             <td>{canSelectForPayment && <input aria-label={`Seleccionar ${billingMonth(obligation.billingPeriod)}`} checked={selectedObligationIds.includes(obligation.id)} onChange={() => toggleObligation(obligation.id)} type="checkbox" />}</td>

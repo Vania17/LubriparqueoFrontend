@@ -9,6 +9,7 @@ export type BillingSummary = {
 };
 
 export type BillingObligation = {
+  paymentSchedule?: 'ADVANCE' | 'ARREARS' | null;
   id: string;
   customerId: string;
   billingPeriod: string;
