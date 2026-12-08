@@ -303,6 +303,7 @@ test('pagos calcula la aplicacion antes de registrar', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Control mensual de inquilinos' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Control mensual' })).toHaveAttribute('aria-selected', 'true');
   const monthlyTable = page.locator('.monthly-control-table');
+  await page.getByLabel('Mes del control').fill('2026-10');
   await expect(monthlyTable.getByText('Cliente Billy', { exact: true })).toBeVisible();
   await expect(monthlyTable.getByText('Q 250.00', { exact: true })).toBeVisible();
   await expect(monthlyTable.getByText('Parcial', { exact: true })).toBeVisible();
@@ -311,6 +312,8 @@ test('pagos calcula la aplicacion antes de registrar', async ({ page }) => {
   await expect(monthlyTable.getByRole('button', { name: 'Pendiente' })).toBeVisible();
   await page.getByLabel('Encargado').selectOption({ label: 'Sin encargado' });
   await expect(monthlyTable.getByText('Cliente Billy', { exact: true })).toBeVisible();
+  await page.getByLabel('Mes del control').fill('2026-11');
+  await expect(monthlyTable.getByText('Sin cargo', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Cuenta individual' }).click();
   await expect(page.getByRole('tab', { name: 'Cuenta individual' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Obligaciones', exact: true })).toBeVisible();
