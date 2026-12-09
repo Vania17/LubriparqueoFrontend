@@ -309,6 +309,35 @@ test('Billy ve sus secciones operativas sin informacion consolidada', async ({ p
   await expect(page.getByText('Edgar Esquivel', { exact: true })).toHaveCount(0);
 });
 
+test('cobro cruzado conserva la clave al reintentar una confirmacion', async ({ page }) => {
+  await mockAuth(page, { user: { id: 'billy', username: 'billy', fullName: 'Billy', roles: ['GUARDIAN_AUTHORIZED'] } });
+  const id = '10000000-0000-4000-8000-000000000002';
+  const keys: string[] = [];
+  await page.route(`**/billing/cross-collection/${id}`, route =>
+    route.fulfill({ json: { customerId: id, customerName: 'Cliente Lino' } }));
+  await page.route(`**/customers/${id}/payments/preview`, route =>
+    route.fulfill({ json: { totalAmount: '12.00', totalApplied: '10.00', unappliedAmount: '2.00', allocations: [] } }));
+  await page.route(`**/customers/${id}/payments`, route => {
+    expect(route.request().postDataJSON()).toMatchObject({ crossCollection: true, totalAmount: '12' });
+    keys.push(route.request().headers()['idempotency-key']);
+    return keys.length === 1 ? route.abort() : route.fulfill({ status: 201, json: {} });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Pagos Cobros y abonos' }).click();
+  await page.getByRole('tab', { name: 'Cobro cruzado' }).click();
+  await page.getByLabel('Referencia del inquilino').fill(id);
+  await page.getByLabel('Monto', { exact: true }).fill('12');
+  await page.getByRole('button', { name: 'Previsualizar cobro' }).click();
+  await expect(page.getByText('Saldo a favor Q 2.00')).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Confirmar cobro' });
+  await confirm.click();
+  await expect(page.getByText(/No pudimos conectar/)).toBeVisible();
+  await confirm.click();
+  await expect(page.getByText('Cobro cruzado registrado.')).toBeVisible();
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
 test('pagos calcula la aplicacion antes de registrar', async ({ page }) => {
   await mockAuth(page, { user: manager });
   await page.goto('/');

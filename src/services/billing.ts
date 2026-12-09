@@ -36,6 +36,7 @@ export type BillingObligationsResponse = {
 export type PaymentMethod = 'CASH' | 'BANK_TRANSFER' | 'CARD' | 'CHECK' | 'OTHER';
 
 export type PaymentPreviewInput = {
+  crossCollection?: true;
   totalAmount: string;
   paymentMethod: PaymentMethod;
   externalReference?: string;

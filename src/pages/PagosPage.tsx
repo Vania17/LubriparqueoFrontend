@@ -1,6 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Ban, CircleDollarSign, Eye, X } from 'lucide-react';
 import { useAuth } from '../auth/context';
+import { CrossCollection } from '../components/CrossCollection';
+import { CrossCollectionNotices } from '../components/CrossCollectionNotices';
 import { SummaryCard } from '../components/SummaryCard';
 import { ViewState } from '../components/ViewState';
 import {
@@ -125,7 +127,7 @@ export function PagosPage() {
   const [monthlySearch, setMonthlySearch] = useState('');
   const [monthlyGuardianFilter, setMonthlyGuardianFilter] = useState('ALL');
   const [monthlySort, setMonthlySort] = useState<{ key: MonthlySortKey; direction: 'asc' | 'desc' }>({ key: 'customerName', direction: 'asc' });
-  const [paymentView, setPaymentView] = useState<'monthly' | 'account'>('monthly');
+  const [paymentView, setPaymentView] = useState<'monthly' | 'account' | 'cross' | 'notices'>('monthly');
 
   const loadCustomers = useCallback(async (signal?: AbortSignal) => {
     setCustomersStatus('loading');
@@ -502,8 +504,12 @@ export function PagosPage() {
     <div aria-label="Vistas de pagos" className="payment-view-tabs" role="tablist">
       <button aria-selected={paymentView === 'monthly'} className={paymentView === 'monthly' ? 'active' : ''} onClick={() => setPaymentView('monthly')} role="tab" type="button">Control mensual</button>
       <button aria-selected={paymentView === 'account'} className={paymentView === 'account' ? 'active' : ''} onClick={() => setPaymentView('account')} role="tab" type="button">Cuenta individual</button>
+      {session?.user.responsable && <button aria-selected={paymentView === 'cross'} className={paymentView === 'cross' ? 'active' : ''} onClick={() => setPaymentView('cross')} role="tab" type="button">Cobro cruzado</button>}
+      <button aria-selected={paymentView === 'notices'} className={paymentView === 'notices' ? 'active' : ''} onClick={() => setPaymentView('notices')} role="tab" type="button">Avisos</button>
     </div>
 
+    {paymentView === 'cross' && <CrossCollection />}
+    {paymentView === 'notices' && session && <CrossCollectionNotices key={session.user.id} userId={session.user.id} />}
     {paymentView === 'monthly' && <section className="page-panel monthly-control-panel">
       <div className="table-header monthly-control-header">
         <div><p className="eyebrow">Vista general</p><h2>Control mensual de inquilinos</h2><p>Revisa quién pagó y cuánto queda pendiente durante el mes.</p></div>
