@@ -19,7 +19,8 @@ import {
   type PaymentRecord,
   type PaymentResult,
 } from '../services/billing';
-import { getCustomer, listCustomers, type Customer } from '../services/customers';
+import { apiRequest } from '../services/api';
+import { listCustomers, type Customer } from '../services/customers';
 import { listCustomerContracts, type LeaseContract } from '../services/rentals';
 
 type LoadStatus = 'loading' | 'ready' | 'error';
@@ -30,7 +31,7 @@ type MonthlyControlRow = {
   customerId: string;
   customerName: string;
   guardianName: string;
-  paymentSchedule?: 'ADVANCE' | 'ARREARS';
+  paymentSchedule?: 'ADVANCE' | 'ARREARS' | 'MIXED';
   expected: number;
   paid: number;
   balance: number;
@@ -150,51 +151,26 @@ export function PagosPage() {
     return () => controller.abort();
   }, [loadCustomers]);
 
-  const loadMonthlyControl = useCallback(async (customerList: Customer[], month: string, signal?: AbortSignal) => {
+  const loadMonthlyControl = useCallback(async (month: string, signal?: AbortSignal) => {
     setMonthlyStatus('loading');
     setMonthlyError('');
-    const billingPeriod = `${month}-01`;
     try {
-      const results = await Promise.allSettled(customerList.map(async customer => {
-        const [obligationsResponse, contractsResponse, detailResponse] = await Promise.allSettled([
-          listBillingObligations(customer.id, signal),
-          listCustomerContracts(customer.id, signal),
-          getCustomer(customer.id, signal),
-        ]);
-        if (obligationsResponse.status === 'rejected') throw obligationsResponse.reason;
-        const monthObligations = obligationsResponse.value.items.filter(item =>
-          item.billingPeriod.slice(0, 10) === billingPeriod && item.lifecycleStatus !== 'CANCELLED');
-        const contractsForCustomer = contractsResponse.status === 'fulfilled' ? contractsResponse.value.items : [];
-        const schedules = monthObligations
-          .map(item => item.paymentSchedule ?? contractsForCustomer.find(contract => contract.id === item.sourceId)?.paymentSchedule)
-          .filter((schedule): schedule is 'ADVANCE' | 'ARREARS' => Boolean(schedule));
-        const expected = monthObligations.reduce((total, item) => total + Number(item.originalAmount), 0);
-        const paid = monthObligations.reduce((total, item) => total + Number(item.appliedAmount), 0);
-        const balance = monthObligations.reduce((total, item) => total + Number(item.balance), 0);
-        const dueDates = monthObligations.map(item => item.dueDate).sort();
-        let status: MonthlyPaymentStatus = 'NO_CHARGE';
-        if (monthObligations.some(item => item.derivedStatus === 'OVERDUE')) status = 'OVERDUE';
-        else if (balance <= 0 && monthObligations.length > 0) status = 'PAID';
-        else if (paid > 0) status = 'PARTIAL';
-        else if (monthObligations.length > 0) status = 'PENDING';
-        return {
-          customerId: customer.id,
-          customerName: customer.legalName,
-          guardianName: detailResponse.status === 'fulfilled'
-            ? detailResponse.value.currentAssignment?.assignedUserFullName || 'Sin encargado'
-            : 'No disponible',
-          paymentSchedule: schedules[0] ?? contractsForCustomer.find(contract => contract.status === 'ACTIVE')?.paymentSchedule,
-          expected,
-          paid,
-          balance,
-          dueDate: dueDates[0],
-          status,
-        } satisfies MonthlyControlRow;
-      }));
+      const query = new URLSearchParams({ period: month });
+      const response = await apiRequest<{ items: Array<
+        Omit<MonthlyControlRow, 'expected' | 'paid' | 'balance' | 'guardianName' | 'dueDate'> & {
+          expectedAmount: string; paidAmount: string; balance: string;
+          guardianName: string | null; dueDate: string | null;
+        }
+      > }>(`/api/v1/billing/monthly-control?${query}`, { signal });
       if (signal?.aborted) return;
-      const rows = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
-      if (customerList.length > 0 && rows.length === 0) throw new Error('No se pudo consultar el control mensual.');
-      setMonthlyRows(rows);
+      setMonthlyRows(response.items.map(row => ({
+        ...row,
+        guardianName: row.guardianName ?? 'Sin encargado',
+        dueDate: row.dueDate ?? undefined,
+        expected: Number(row.expectedAmount),
+        paid: Number(row.paidAmount),
+        balance: Number(row.balance),
+      })));
       setMonthlyStatus('ready');
     } catch (loadError) {
       if (signal?.aborted) return;
@@ -204,11 +180,11 @@ export function PagosPage() {
   }, []);
 
   useEffect(() => {
-    if (customersStatus !== 'ready') return;
+    if (!controlMonth || paymentView !== 'monthly') return;
     const controller = new AbortController();
-    void loadMonthlyControl(customers, controlMonth, controller.signal);
+    void loadMonthlyControl(controlMonth, controller.signal);
     return () => controller.abort();
-  }, [controlMonth, customers, customersStatus, loadMonthlyControl]);
+  }, [controlMonth, loadMonthlyControl, paymentView]);
 
   useEffect(() => {
     if (!notice) return;
@@ -535,7 +511,7 @@ export function PagosPage() {
       </div>
 
       {monthlyStatus === 'loading' && <ViewState kind="loading" title="Preparando control mensual..." message="Consultando los registros de cada inquilino." />}
-      {monthlyStatus === 'error' && <ViewState kind="error" title="No se pudo cargar el control mensual" message={monthlyError} onRetry={() => { void loadMonthlyControl(customers, controlMonth); }} />}
+      {monthlyStatus === 'error' && <ViewState kind="error" title="No se pudo cargar el control mensual" message={monthlyError} onRetry={() => { void loadMonthlyControl(controlMonth); }} />}
       {monthlyStatus === 'ready' && <>
         <div className="summary-grid compact monthly-control-summary">
           <SummaryCard helper="Total del mes" label="Esperado" value={quetzales(monthlyTotals.expected)} />
@@ -546,7 +522,7 @@ export function PagosPage() {
         <div className="monthly-control-filters">
           <label className="form-field"><span>Buscar inquilino</span><input onChange={event => setMonthlySearch(event.target.value)} placeholder="Nombre del inquilino" value={monthlySearch} /></label>
           <label className="form-field"><span>Encargado</span><select onChange={event => setMonthlyGuardianFilter(event.target.value)} value={monthlyGuardianFilter}><option value="ALL">Todos</option>{monthlyGuardians.map(guardian => <option key={guardian} value={guardian}>{guardian}</option>)}</select></label>
-          <label className="form-field"><span>Plan</span><select onChange={event => setMonthlyPlanFilter(event.target.value)} value={monthlyPlanFilter}><option value="ALL">Todos</option><option value="ADVANCE">Anticipado</option><option value="ARREARS">Vencido</option></select></label>
+          <label className="form-field"><span>Plan</span><select onChange={event => setMonthlyPlanFilter(event.target.value)} value={monthlyPlanFilter}><option value="ALL">Todos</option><option value="ADVANCE">Anticipado</option><option value="ARREARS">Vencido</option><option value="MIXED">Mixto</option></select></label>
           <label className="form-field"><span>Estado</span><select onChange={event => setMonthlyStatusFilter(event.target.value)} value={monthlyStatusFilter}><option value="ALL">Todos</option><option value="PAID">Pagado</option><option value="PARTIAL">Parcial</option><option value="PENDING">Pendiente</option><option value="OVERDUE">Moroso</option><option value="NO_CHARGE">Sin cargo</option></select></label>
         </div>
         {sortedMonthlyRows.length === 0 ? <ViewState kind="empty" title="Sin resultados para estos filtros" message="Cambia el mes o limpia los filtros para ver otros inquilinos." /> : <div className="table-scroll monthly-control-scroll">
@@ -555,7 +531,7 @@ export function PagosPage() {
             <tbody>{sortedMonthlyRows.map(row => <tr key={row.customerId}>
               <td title={row.customerName}>{row.customerName}</td>
               <td>{row.guardianName}</td>
-              <td><span className={`payment-plan ${row.paymentSchedule?.toLowerCase() ?? 'unknown'}`}>{row.paymentSchedule === 'ADVANCE' ? 'Anticipado' : row.paymentSchedule === 'ARREARS' ? 'Vencido' : 'No definido'}</span></td>
+              <td><span className={`payment-plan ${row.paymentSchedule?.toLowerCase() ?? 'unknown'}`}>{row.paymentSchedule === 'ADVANCE' ? 'Anticipado' : row.paymentSchedule === 'ARREARS' ? 'Vencido' : row.paymentSchedule === 'MIXED' ? 'Mixto' : 'No definido'}</span></td>
               <td className="money-cell">{quetzales(row.expected)}</td>
               <td className="money-cell positive">{quetzales(row.paid)}</td>
               <td className={`money-cell ${row.balance > 0 ? 'pending' : ''}`}>{quetzales(row.balance)}</td>

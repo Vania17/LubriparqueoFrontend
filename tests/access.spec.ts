@@ -40,6 +40,19 @@ async function mockAuth(page: Page, options: {
   await page.route('http://localhost:8000/**', async route => {
     if (options.offline) { await route.abort('failed'); return; }
     const path = new URL(route.request().url()).pathname;
+    if (path === '/api/v1/billing/monthly-control') {
+      const period = new URL(route.request().url()).searchParams.get('period');
+      const hasCharge = period === '2026-10';
+      await route.fulfill({ json: { period, items: [{
+        customerId: billyCustomer.id, customerName: billyCustomer.legalName,
+        guardianName: null, paymentSchedule: 'ADVANCE',
+        expectedAmount: hasCharge ? '500.00' : '0.00',
+        paidAmount: hasCharge ? '250.00' : '0.00',
+        balance: hasCharge ? '250.00' : '0.00',
+        dueDate: hasCharge ? '2026-10-05' : null, status: hasCharge ? 'PARTIAL' : 'NO_CHARGE',
+      }] } });
+      return;
+    }
     if (path === '/api/v1/users') {
       await route.fulfill({ status: 200, json: {
         items: [billyGuardian], page: 1, pageSize: 100, total: 1, totalPages: 1,
@@ -305,7 +318,7 @@ test('pagos calcula la aplicacion antes de registrar', async ({ page }) => {
   const monthlyTable = page.locator('.monthly-control-table');
   await page.getByLabel('Mes del control').fill('2026-10');
   await expect(monthlyTable.getByText('Cliente Billy', { exact: true })).toBeVisible();
-  await expect(monthlyTable.getByText('Q 250.00', { exact: true })).toBeVisible();
+  await expect(monthlyTable.locator('td.pending')).toHaveText('Q 250.00');
   await expect(monthlyTable.getByText('Parcial', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Encargado')).toBeVisible();
   await expect(monthlyTable.getByRole('button', { name: 'Inquilino' })).toBeVisible();
