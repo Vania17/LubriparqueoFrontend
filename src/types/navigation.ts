@@ -3,7 +3,8 @@ export type AppSection =
   | 'inquilinos'
   | 'pagos'
   | 'parqueo'
-  | 'reportes';
+  | 'reportes'
+  | 'contabilidad';
 
 export type NavigationItem = {
   id: AppSection;

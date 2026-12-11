@@ -5,6 +5,7 @@ import { InquilinosPage } from './pages/InquilinosPage';
 import { PagosPage } from './pages/PagosPage';
 import { ParqueoPage } from './pages/ParqueoPage';
 import { ReportesPage } from './pages/ReportesPage';
+import { ContabilidadPage } from './pages/ContabilidadPage';
 import type { AppSection } from './types/navigation';
 import { useAuth } from './auth/context';
 import { LoginPage } from './pages/LoginPage';
@@ -16,6 +17,7 @@ const pages: Record<AppSection, ReactNode> = {
   pagos: <PagosPage />,
   parqueo: <ParqueoPage />,
   reportes: <ReportesPage />,
+  contabilidad: <ContabilidadPage />,
 };
 
 export function App() {

@@ -9,6 +9,7 @@ const sectionTitles: Record<AppSection, string> = {
   pagos: 'Pagos',
   parqueo: 'Parqueo',
   reportes: 'Reportes',
+  contabilidad: 'Contabilidad',
 };
 
 type AppLayoutProps = {

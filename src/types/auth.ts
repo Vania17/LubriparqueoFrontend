@@ -16,7 +16,7 @@ export const roleLabels: Record<UserRole, string> = {
   encargado: 'Encargado', consulta: 'Solo consulta',
 };
 
-const allSections: AppSection[] = ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes'];
+const allSections: AppSection[] = ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes', 'contabilidad'];
 
 export function parseSession(value: unknown): AuthSession {
   const session = value as Partial<AuthSession> | null;

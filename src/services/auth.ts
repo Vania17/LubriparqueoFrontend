@@ -52,8 +52,8 @@ function userFromApi(user: ApiUser): AuthUser {
     sections: role === 'encargado'
       ? ['inquilinos', 'pagos', 'parqueo']
       : role === 'consulta'
-        ? ['dashboard', 'reportes']
-        : ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes'],
+        ? ['dashboard', 'reportes', ...(user.roles.includes('FINANCE') ? ['contabilidad' as const] : [])]
+        : ['dashboard', 'inquilinos', 'pagos', 'parqueo', 'reportes', 'contabilidad'],
   };
 }
 

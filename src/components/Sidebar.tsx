@@ -3,6 +3,11 @@ import { useAuth } from '../auth/context';
 
 const navigationItems: NavigationItem[] = [
   {
+    id: 'contabilidad',
+    label: 'Contabilidad',
+    description: 'Control administrativo',
+  },
+  {
     id: 'dashboard',
     label: 'Dashboard',
     description: 'Resumen general',
