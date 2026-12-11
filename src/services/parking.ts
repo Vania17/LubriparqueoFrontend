@@ -1,5 +1,24 @@
 import { apiRequest } from './api';
 
+export type ParkingTariff = { id: string; name: string; chargeMode: string; isActive: boolean };
+export type ParkingShift = { id: string; status: string };
+
+export function getParkingShift(signal?: AbortSignal) {
+  return apiRequest<ParkingShift | null>('/api/v1/operational-shifts/current', { signal });
+}
+
+export function listParkingTariffs(signal?: AbortSignal) {
+  return apiRequest<{ items: ParkingTariff[] }>('/api/v1/tariff-profiles?pageSize=100', { signal });
+}
+
+export function parkingCommand<T>(path: string, body: object, key: string) {
+  return apiRequest<T>(`/api/v1/${path}`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key, 'X-Client-Channel': 'WEB' },
+    body: JSON.stringify(body),
+  });
+}
+
 export type ParkingSpace = {
   id: string;
   code: string;
@@ -22,6 +41,7 @@ export type Vehicle = {
 };
 
 export type ParkingSession = {
+  balance?: string | null;
   id: string;
   ticketNumber: number;
   vehicleId: string;
@@ -45,6 +65,10 @@ type SessionList = { items: ParkingSession[]; total: number };
 export function listParkingSpaces(signal?: AbortSignal) {
   const query = new URLSearchParams({ page: '1', pageSize: '100' });
   return apiRequest<Paginated<ParkingSpace>>(`/api/v1/parking-spaces?${query}`, { signal });
+}
+
+export function listUnpaidParkingSessions(signal?: AbortSignal) {
+  return apiRequest<{ items: ParkingSession[] }>('/api/v1/parking-sessions?status=UNPAID&pageSize=100', { signal });
 }
 
 export function listVehicles(signal?: AbortSignal) {

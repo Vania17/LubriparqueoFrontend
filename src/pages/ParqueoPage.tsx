@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { SummaryCard } from '../components/SummaryCard';
+import { ParkingOperations } from '../components/ParkingOperations';
+import { ParkingSubscriptions } from '../components/ParkingSubscriptions';
+import { ParkingDailyClosures } from '../components/ParkingDailyClosures';
 import { ViewState } from '../components/ViewState';
 import {
   listActiveParkingSessions,
@@ -78,6 +81,9 @@ export function ParqueoPage() {
       </button>
     </section>
 
+    <ParkingOperations sessions={sessions} spaces={spaces} refresh={() => { void loadParking(); }} />
+    <ParkingSubscriptions spaces={spaces} vehicles={vehicles} />
+    <ParkingDailyClosures />
     {status === 'loading' && <section className="page-panel"><ViewState kind="loading" title="Cargando parqueo..." /></section>}
     {status === 'error' && <section className="page-panel"><ViewState kind="error" title="No se pudo cargar el parqueo" message={error} onRetry={() => { void loadParking(); }} /></section>}
 
